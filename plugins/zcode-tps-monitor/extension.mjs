@@ -28,7 +28,10 @@ const chinese = {
   total: "总用时",
   seconds: "秒",
   milliseconds: "毫秒",
-  open: "点击打开监控面板",
+  open: "点击打开监控面板 →",
+  // Pad labels to four CJK widths so the values line up in one column.
+  stats: (groups) => groups.flat().map(([label, value]) => label.padEnd(4, "\u3000") + value),
+  noSample: () => [[chinese.peak, chinese.tooShort], [chinese.avg, chinese.tooShort]],
 };
 
 const english = {
@@ -48,7 +51,10 @@ const english = {
   total: "Total",
   seconds: "s",
   milliseconds: "ms",
-  open: "Open TPS monitor",
+  open: "Open TPS monitor →",
+  // Proportional Latin text cannot line up, so each group stays on one line.
+  stats: (groups) => groups.map((group) => group.map(([label, value, separator = " "]) => label + separator + value).join(" · ")),
+  noSample: () => [[`${english.peak} / ${english.avg}`, english.tooShort, " · "]],
 };
 
 const copyForLocale = (locale) => /^zh(?:[-_]|$)/i.test(locale) ? chinese : english;
@@ -57,21 +63,25 @@ function rateTooltip(text, summary, rateLabel, copy) {
   const lines = [rateLabel ? `${text} · ${rateLabel}` : text];
   if (summary) {
     const { sessionTurns, turn, current } = summary;
-    const turns = copy.turns(sessionTurns);
     if (turn) {
-      const reasoning = turn.totalReasoning > 0 ? ` · ${copy.reasoning} ${compact(turn.totalReasoning)} tok` : "";
+      const tokens = (count) => `${compact(count)} tok`;
+      const rate = (value) => `${rateValue(value)} tok/s`;
+      // Groups of [label, value]; copy.stats lays them out for the locale.
       lines.push(
-        `${turns} · ${copy.segments(turn.requests, current)}`,
+        `${copy.turns(sessionTurns)} · ${copy.segments(turn.requests, current)}`,
         "",
-        `${copy.output} ${compact(turn.totalOutput)} tok${reasoning}`,
-        turn.rated > 0
-          ? `${copy.peak} ${rateValue(turn.peak)} · ${copy.avg} ${rateValue(turn.tokPerSec)} tok/s`
-          : `${copy.peak} / ${copy.avg} · ${copy.tooShort}`,
-        `${copy.first} ${seconds(turn.ttftMs, copy.seconds)} · ${copy.net} ${netTime(turn.genMs, copy)}`,
-        `${copy.total} ${seconds(turn.totalMs, copy.seconds)}`,
+        ...copy.stats([
+          [
+            [copy.output, tokens(turn.totalOutput)],
+            ...(turn.totalReasoning > 0 ? [[copy.reasoning, tokens(turn.totalReasoning)]] : []),
+          ],
+          turn.rated > 0 ? [[copy.peak, rate(turn.peak)], [copy.avg, rate(turn.tokPerSec)]] : copy.noSample(),
+          [[copy.first, seconds(turn.ttftMs, copy.seconds)], [copy.net, netTime(turn.genMs, copy)]],
+          [[copy.total, seconds(turn.totalMs, copy.seconds)]],
+        ]),
       );
     } else {
-      lines.push(`${turns} · ${current ? copy.waiting : copy.empty}`);
+      lines.push(`${copy.turns(sessionTurns)} · ${current ? copy.waiting : copy.empty}`);
     }
   }
   const tooltip = [...lines, "", copy.open].join("\n");
