@@ -72,36 +72,31 @@ function fitLines(lines, open) {
   return `${body.slice(0, end)}\n${open}`;
 }
 
+// ZCode closes the tooltip whenever its content grows taller under the pointer, so the
+// card always has the same rows: a value that does not exist yet shows "—".
 function rateTooltip(text, summary, rateLabel, copy) {
-  let lines = [`${bolt} ${rateLabel ? `${text} · ${rateLabel}` : text}`];
-  let spark = [];
-  if (summary) {
-    const { sessionTurns, turn, current } = summary;
-    if (turn) {
-      const tokens = (count) => `${compact(count)} tok`;
-      const rate = (value) => `${rateValue(value)} tok/s`;
-      if (turn.spark) spark = copy.stats([[[copy.trend, turn.spark]]]);
-      // Groups of [label, value]; copy.stats lays them out for the locale.
-      lines.push(
-        `${copy.turns(sessionTurns)} · ${copy.segments(turn.requests, current)}`,
-        "",
-        ...spark,
-        ...copy.stats([
-          [
-            [copy.output, tokens(turn.totalOutput)],
-            ...(turn.totalReasoning > 0 ? [[copy.reasoning, tokens(turn.totalReasoning)]] : []),
-          ],
-          turn.rated > 0 ? [[copy.peak, rate(turn.peak)], [copy.avg, rate(turn.tokPerSec)]] : copy.noSample(),
-          [[copy.first, seconds(turn.ttftMs, copy.seconds)], [copy.net, netTime(turn.genMs, copy)]],
-          [[copy.total, seconds(turn.totalMs, copy.seconds)]],
-        ]),
-      );
-    } else {
-      lines.push(`${copy.turns(sessionTurns)} · ${current ? copy.waiting : copy.empty}`);
-    }
-  }
-  // A long English card drops the sparkline before it drops any statistic.
-  if ([...lines, "", copy.open].join("\n").length > 200 && spark.length) lines = lines.filter((line) => !spark.includes(line));
+  const { sessionTurns, turn, current } = summary ?? {};
+  const dash = "—";
+  const tokens = (count) => turn ? `${compact(count)} tok` : dash;
+  const rate = (value) => `${rateValue(value)} tok/s`;
+  const spark = copy.stats([[[copy.trend, turn?.spark || dash]]]);
+  let lines = [
+    `${bolt} ${rateLabel ? `${text} · ${rateLabel}` : text}`,
+    turn ? `${copy.turns(sessionTurns)} · ${copy.segments(turn.requests, current)}` : `${copy.turns(sessionTurns)} · ${current ? copy.waiting : copy.empty}`,
+    "",
+    ...spark,
+    // Groups of [label, value]; copy.stats lays them out for the locale.
+    ...copy.stats([
+      [[copy.output, tokens(turn?.totalOutput)], [copy.reasoning, turn?.totalReasoning > 0 ? tokens(turn.totalReasoning) : dash]],
+      turn?.rated > 0 ? [[copy.peak, rate(turn.peak)], [copy.avg, rate(turn.tokPerSec)]] : turn ? copy.noSample() : [[copy.peak, dash], [copy.avg, dash]],
+      [[copy.first, seconds(turn?.ttftMs, copy.seconds)], [copy.net, netTime(turn?.genMs, copy)]],
+      [[copy.total, seconds(turn?.totalMs, copy.seconds)]],
+    ]),
+  ];
+  // A long English card drops the sparkline before it drops any statistic. Judge by the longer
+  // headline so the row count stays the same when the live rate becomes the last rate.
+  const length = (headline) => [headline, ...lines.slice(1), "", copy.open].join("\n").length;
+  if (length(`${bolt} ${text} · ${copy.live}`) > 200) lines = lines.filter((line) => !spark.includes(line));
   return fitLines(lines, copy.open);
 }
 
@@ -213,7 +208,6 @@ export async function activate(ctx) {
     if (!Number.isFinite(rate) || rate <= 0) return;
     const previous = estimates.get(sessionId);
     const newRequest = !previous || previous.requestId !== requestId;
-    if (newRequest) summaries.delete(sessionId);
     if (phase === "streaming") {
       estimates.set(sessionId, { requestId, rate });
       show(sessionId);

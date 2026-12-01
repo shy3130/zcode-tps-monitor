@@ -95,11 +95,11 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.equal(current.display.get("app"), "— tok/s");
   assert.equal(current.display.get("sess-a"), "— tok/s");
   assert.match(current.tooltips.get("sess-a"), /会话 1 轮 · 最近一轮 2 段/);
-  assert.match(current.tooltips.get("sess-a"), /最近一轮 2 段\n\n输出\u3000{2}98 tok/);
+  assert.match(current.tooltips.get("sess-a"), /最近一轮 2 段\n\n走势\u3000{2}—\n输出\u3000{2}98 tok\n思考\u3000{2}—\n/);
   assert.match(current.tooltips.get("sess-a"), /峰值\u3000{2}样本过短\n均速\u3000{2}样本过短/);
   assert.match(current.tooltips.get("sess-a"), /净生成\u3000{1}58 毫秒/);
   current.setLocale("en-US");
-  assert.match(current.tooltips.get("sess-a"), /1 turn · 2 segments last turn\n\nOutput 98 tok/);
+  assert.match(current.tooltips.get("sess-a"), /1 turn · 2 segments last turn\n\nTrend —\nOutput 98 tok · Reasoning —\n/);
   assert.match(current.tooltips.get("sess-a"), /Peak \/ Avg · Sample too short/);
   assert.match(current.tooltips.get("sess-a"), /TTFT 0.8 s · Net gen 58 ms/);
   assert.match(current.tooltips.get("app"), /Open TPS monitor →$/);
@@ -113,14 +113,16 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   await current.generate("sess-a", "streaming", 42.1);
   assert.equal(current.display.get("sess-a"), "42.1 tok/s");
   assert.match(current.tooltips.get("sess-a"), /^⚡\uFE0F 42\.1 tok\/s · 流式估算/);
-  assert.match(current.tooltips.get("sess-a"), /会话 2 轮 · 本轮等待请求完成/);
-  assert.doesNotMatch(current.tooltips.get("sess-a"), /输出\u3000{2}98 tok/);
-  assert.doesNotMatch(current.tooltips.get("sess-a"), /走势/);
+  const waiting = current.tooltips.get("sess-a");
+  assert.match(waiting, /本轮等待请求完成\n\n走势\u3000{2}—\n输出\u3000{2}—\n/);
+  assert.doesNotMatch(waiting, /输出\u3000{2}98 tok/);
   addRequest.run("sess-a", 1500, now - 1600, now - 1401, 200, "turn-2"); // 199 ms：仅计总量和耗时
   addRequest.run("sess-a", 80, now - 1300, now - 1100, 60, "turn-2"); // 200 ms：有效，400 tok/s
   addRequest.run("sess-a", 120, now - 1000, now - 600, 100, "turn-2"); // 400 ms：有效，300 tok/s
   await current.generate("sess-a", "final", 39.8);
-  assert.match(current.tooltips.get("sess-a"), /本轮 3 段\n\n走势\u3000{2}█▁\n输出\u3000{2}1.7k tok/);
+  assert.match(current.tooltips.get("sess-a"), /本轮 3 段\n\n走势\u3000{2}█▁\n输出\u3000{2}1.7k tok\n思考\u3000{2}—\n/);
+  // 卡片行数固定：等待时和统计出来后一样多，悬停期间不会长高。
+  assert.equal(current.tooltips.get("sess-a").split("\n").length, waiting.split("\n").length);
   assert.match(current.tooltips.get("sess-a"), /峰值\u3000{2}400.0 tok\/s\n均速\u3000{2}333.3 tok\/s/);
   assert.match(current.tooltips.get("sess-a"), /首字\u3000{2}0.2 秒\n净生成\u3000{1}799 毫秒/);
   addRequest.run("sess-a", 20, now - 550, now - 349, 100, "turn-2");
@@ -160,6 +162,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     `${bolt} 2.5B tok/s · 最近一段`,
     "会话 1 轮 · 本轮 1 段",
     "",
+    `走势${pad}${pad}—`,
     `输出${pad}${pad}2.5B tok`,
     `思考${pad}${pad}1.2M tok`,
     `峰值${pad}${pad}2.5B tok/s`,
@@ -178,6 +181,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     `${bolt} 2.5B tok/s · Last segment`,
     "1 turn · 1 segment last turn",
     "",
+    "Trend —",
     "Output 2.5B tok · Reasoning 1.2M tok",
     "Peak 2.5B tok/s · Avg 2.5B tok/s",
     "TTFT 0.2 s · Net gen 1.0 s",
@@ -186,6 +190,10 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     "📊 Open TPS monitor →",
   ].join("\n"));
   assert.ok(english.length <= 200);
+  // 英文标题 Live estimate 比 Last segment 长，按长的算，切换时行数不变。
+  await localized.generate("sess-large", "streaming", 2_500_000_000);
+  assert.match(localized.tooltips.get("sess-large"), /^⚡\uFE0F 2\.5B tok\/s · Live estimate\n/);
+  assert.equal(localized.tooltips.get("sess-large").split("\n").length, english.split("\n").length);
 
   // 英文卡片放不下时，走势先让位，统计一项不少。
   addMessage.run("sess-wide", JSON.stringify({ role: "user" }));
