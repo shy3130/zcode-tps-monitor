@@ -15,7 +15,7 @@
 ## Features
 
 - **Native composer status.** See the estimated rate during generation and the rate of the most recent completed request. Completed rates are saved per session and restored when you switch sessions or restart ZCode.
-- **Hover statistics.** View the session's turn count, the number of request segments, time to first token, output and reasoning tokens, peak and average rates, and elapsed times.
+- **Hover statistics.** View the session's turn count, the number of request segments, a sparkline of the last 8 segment rates, time to first token, output and reasoning tokens, peak and average rates, and elapsed times.
 - **Multi-session dashboard.** See sessions from the last 24 hours, cumulative usage, and rate charts. Select a session to pin its details, or return to following the latest session. The dashboard supports light and dark themes.
 - **Chinese and English.** The tooltip and built-in dashboard follow the ZCode interface language and update immediately when it changes. Choose **System default** in ZCode to follow the operating system language.
 

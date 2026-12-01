@@ -261,9 +261,10 @@ function queryTurn(sessionId, opts = {}) {
         if (est < lastAtMs) startTs = est;
       }
     }
-    // 近 ≤sparkMax 段速率的方块字走势(▁▂▃▄▅▆▇█):段多了成噪音,默认只留最近 4 段;
-    // statsFormat.spark=false 可整体关闭(段数与峰值仍在卡片/峰值字段里)
-    const sparkRates = rated.slice(-STATS_CFG.sparkMax).map((i) => i.tokPerSec);
+    // 近 N 段速率的方块字走势(▁▂▃▄▅▆▇█):段多了成噪音,默认只留最近 4 段;
+    // statsFormat.spark=false 可整体关闭(段数与峰值仍在卡片/峰值字段里)。
+    // 悬停卡片(composer)固定取最近 8 段且不受该开关影响:格子够多才看得出起伏
+    const sparkRates = rated.slice(-(opts.composer ? 8 : STATS_CFG.sparkMax)).map((i) => i.tokPerSec);
     const turn = {
       requests: items.length,
       rated: rated.length,
@@ -278,7 +279,7 @@ function queryTurn(sessionId, opts = {}) {
       // 本轮即时速率:总产出 / 总纯生成时长(按段加权,排除段间工具等待),单段时即该段速率
       tokPerSec: rated.length ? Math.round((ratedTokens / ratedGenMs) * 10000) / 10 : null,
       peak: rated.length ? Math.max(...rated.map((i) => i.tokPerSec)) : null,
-      spark: STATS_CFG.spark ? sparkBars(sparkRates) : "",
+      spark: opts.composer || STATS_CFG.spark ? sparkBars(sparkRates) : "",
     };
     return { sessionId: sid, turnId, turn, session, ...composer };
   } finally {

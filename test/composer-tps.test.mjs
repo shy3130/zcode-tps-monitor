@@ -112,18 +112,20 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   addMessage.run("sess-a", JSON.stringify({ role: "user" }));
   await current.generate("sess-a", "streaming", 42.1);
   assert.equal(current.display.get("sess-a"), "42.1 tok/s");
-  assert.match(current.tooltips.get("sess-a"), /^42\.1 tok\/s · 流式估算/);
+  assert.match(current.tooltips.get("sess-a"), /^⚡\uFE0F 42\.1 tok\/s · 流式估算/);
   assert.match(current.tooltips.get("sess-a"), /会话 2 轮 · 本轮等待请求完成/);
   assert.doesNotMatch(current.tooltips.get("sess-a"), /输出\u3000{2}98 tok/);
+  assert.doesNotMatch(current.tooltips.get("sess-a"), /走势/);
   addRequest.run("sess-a", 1500, now - 1600, now - 1401, 200, "turn-2"); // 199 ms：仅计总量和耗时
   addRequest.run("sess-a", 80, now - 1300, now - 1100, 60, "turn-2"); // 200 ms：有效，400 tok/s
   addRequest.run("sess-a", 120, now - 1000, now - 600, 100, "turn-2"); // 400 ms：有效，300 tok/s
   await current.generate("sess-a", "final", 39.8);
-  assert.match(current.tooltips.get("sess-a"), /本轮 3 段\n\n输出\u3000{2}1.7k tok/);
+  assert.match(current.tooltips.get("sess-a"), /本轮 3 段\n\n走势\u3000{2}█▁\n输出\u3000{2}1.7k tok/);
   assert.match(current.tooltips.get("sess-a"), /峰值\u3000{2}400.0 tok\/s\n均速\u3000{2}333.3 tok\/s/);
   assert.match(current.tooltips.get("sess-a"), /首字\u3000{2}0.2 秒\n净生成\u3000{1}799 毫秒/);
   addRequest.run("sess-a", 20, now - 550, now - 349, 100, "turn-2");
   await current.generate("sess-a", "final", 39.8);
+  assert.match(current.tooltips.get("sess-a"), /走势\u3000{2}█▆▁/);
   assert.match(current.tooltips.get("sess-a"), /净生成\u3000{1}1.0 秒/);
   await current.switchTo("sess-b");
   assert.equal(current.display.get("sess-b"), "— tok/s");
@@ -140,7 +142,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     assert.equal(current.display.get("sess-large"), `${text} tok/s`);
   }
   current.setLocale("en-GB");
-  assert.match(current.tooltips.get("sess-large"), /^1B tok\/s · Live estimate\n/);
+  assert.match(current.tooltips.get("sess-large"), /^⚡\uFE0F 1B tok\/s · Live estimate\n/);
   assert.match(current.tooltips.get("sess-large"), /Waiting for request to finish/);
   await current.switchTo("sess-b");
   assert.match(current.tooltips.get("sess-b"), /No request stats/);
@@ -153,8 +155,9 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   const tooltip = current.tooltips.get("sess-large");
   // 汉字卡片：标签补齐全角空格，数值对齐成一列。
   const pad = "\u3000";
+  const bolt = "⚡\uFE0F";
   assert.equal(tooltip, [
-    "2.5B tok/s · 最近一段",
+    `${bolt} 2.5B tok/s · 最近一段`,
     "会话 1 轮 · 本轮 1 段",
     "",
     `输出${pad}${pad}2.5B tok`,
@@ -165,14 +168,14 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     `净生成${pad}1.0 秒`,
     `总用时${pad}1.2 秒`,
     "",
-    "点击打开监控面板 →",
+    "📊 点击打开监控面板 →",
   ].join("\n"));
   assert.ok(tooltip.length <= 200);
 
   const localized = await load("3.19.0", "sess-large", "en-US");
   const english = localized.tooltips.get("sess-large");
   assert.equal(english, [
-    "2.5B tok/s · Last segment",
+    `${bolt} 2.5B tok/s · Last segment`,
     "1 turn · 1 segment last turn",
     "",
     "Output 2.5B tok · Reasoning 1.2M tok",
@@ -180,9 +183,26 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
     "TTFT 0.2 s · Net gen 1.0 s",
     "Total 1.2 s",
     "",
-    "Open TPS monitor →",
+    "📊 Open TPS monitor →",
   ].join("\n"));
   assert.ok(english.length <= 200);
+
+  // 英文卡片放不下时，走势先让位，统计一项不少。
+  addMessage.run("sess-wide", JSON.stringify({ role: "user" }));
+  for (let i = 0; i < 8; i++) {
+    const at = now - 10_000 + i * 1_100;
+    addRequest.run("sess-wide", 300 + 20 * i, at, at + 1_000, i ? 500 : 125_000, "turn-wide");
+  }
+  db.prepare("UPDATE model_usage SET reasoning_tokens = ? WHERE session_id = ?").run(400, "sess-wide");
+  await current.generate("sess-wide", "final", 123.4);
+  assert.match(current.tooltips.get("sess-wide"), /走势\u3000{2}▁▂▃▄▅▆▇█/);
+  current.setLocale("en-US");
+  assert.match(current.tooltips.get("sess-a"), /\nTrend █▆▁\nOutput 1\.7k tok/);
+  const wide = current.tooltips.get("sess-wide");
+  assert.doesNotMatch(wide, /Trend/);
+  assert.match(wide, /Output 3k tok · Reasoning 3\.2k tok/);
+  assert.match(wide, /\nTotal [\d.]+ s\n\n📊 Open TPS monitor →$/);
+  assert.ok(wide.length <= 200);
 
   const system = await load("3.18.2", "sess-b", null);
   assert.equal(system.display.get("sess-b"), "112.6 tok/s");

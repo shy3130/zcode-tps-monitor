@@ -10,6 +10,7 @@ const countText = (value) => value == null ? "—" : numbers.format(value);
 const englishCount = (value, noun) => `${countText(value)} ${noun}${value === 1 ? "" : "s"}`;
 const seconds = (ms, unit) => ms == null ? "—" : `${(ms / 1000).toFixed(1)} ${unit}`;
 const netTime = (ms, copy) => ms > 0 && ms < 1000 ? `${ms} ${copy.milliseconds}` : seconds(ms || null, copy.seconds);
+const bolt = "⚡\uFE0F";
 
 const chinese = {
   live: "流式估算",
@@ -18,6 +19,7 @@ const chinese = {
   segments: (count, current) => `${current ? "本轮" : "最近一轮"} ${countText(count)} 段`,
   waiting: "本轮等待请求完成",
   empty: "暂无请求统计",
+  trend: "走势",
   output: "输出",
   reasoning: "思考",
   peak: "峰值",
@@ -28,7 +30,7 @@ const chinese = {
   total: "总用时",
   seconds: "秒",
   milliseconds: "毫秒",
-  open: "点击打开监控面板 →",
+  open: "📊 点击打开监控面板 →",
   // Pad labels to four CJK widths so the values line up in one column.
   stats: (groups) => groups.flat().map(([label, value]) => label.padEnd(4, "\u3000") + value),
   noSample: () => [[chinese.peak, chinese.tooShort], [chinese.avg, chinese.tooShort]],
@@ -41,6 +43,7 @@ const english = {
   segments: (count, current) => `${englishCount(count, "segment")} ${current ? "this" : "last"} turn`,
   waiting: "Waiting for request to finish",
   empty: "No request stats",
+  trend: "Trend",
   output: "Output",
   reasoning: "Reasoning",
   peak: "Peak",
@@ -51,7 +54,7 @@ const english = {
   total: "Total",
   seconds: "s",
   milliseconds: "ms",
-  open: "Open TPS monitor →",
+  open: "📊 Open TPS monitor →",
   // Proportional Latin text cannot line up, so each group stays on one line.
   stats: (groups) => groups.map((group) => group.map(([label, value, separator = " "]) => label + separator + value).join(" · ")),
   noSample: () => [[`${english.peak} / ${english.avg}`, english.tooShort, " · "]],
@@ -59,17 +62,30 @@ const english = {
 
 const copyForLocale = (locale) => /^zh(?:[-_]|$)/i.test(locale) ? chinese : english;
 
+// Fit a card in the 200-character slot without cutting a value or the monitor action.
+function fitLines(lines, open) {
+  const tooltip = [...lines, "", open].join("\n");
+  if (tooltip.length <= 200) return tooltip;
+  const body = lines.filter(Boolean).join("\n");
+  const limit = 199 - open.length;
+  const end = body.length <= limit ? body.length : Math.max(0, body.lastIndexOf("\n", limit));
+  return `${body.slice(0, end)}\n${open}`;
+}
+
 function rateTooltip(text, summary, rateLabel, copy) {
-  const lines = [rateLabel ? `${text} · ${rateLabel}` : text];
+  let lines = [`${bolt} ${rateLabel ? `${text} · ${rateLabel}` : text}`];
+  let spark = [];
   if (summary) {
     const { sessionTurns, turn, current } = summary;
     if (turn) {
       const tokens = (count) => `${compact(count)} tok`;
       const rate = (value) => `${rateValue(value)} tok/s`;
+      if (turn.spark) spark = copy.stats([[[copy.trend, turn.spark]]]);
       // Groups of [label, value]; copy.stats lays them out for the locale.
       lines.push(
         `${copy.turns(sessionTurns)} · ${copy.segments(turn.requests, current)}`,
         "",
+        ...spark,
         ...copy.stats([
           [
             [copy.output, tokens(turn.totalOutput)],
@@ -84,13 +100,9 @@ function rateTooltip(text, summary, rateLabel, copy) {
       lines.push(`${copy.turns(sessionTurns)} · ${current ? copy.waiting : copy.empty}`);
     }
   }
-  const tooltip = [...lines, "", copy.open].join("\n");
-  // Fit long English cards without cutting a value or the monitor action.
-  if (tooltip.length <= 200) return tooltip;
-  const body = lines.filter(Boolean).join("\n");
-  const limit = 199 - copy.open.length;
-  const end = body.length <= limit ? body.length : Math.max(0, body.lastIndexOf("\n", limit));
-  return `${body.slice(0, end)}\n${copy.open}`;
+  // A long English card drops the sparkline before it drops any statistic.
+  if ([...lines, "", copy.open].join("\n").length > 200 && spark.length) lines = lines.filter((line) => !spark.includes(line));
+  return fitLines(lines, copy.open);
 }
 
 function supportsDesktopVersion(version) {
