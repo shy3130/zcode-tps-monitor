@@ -1,10 +1,10 @@
 {
   "name": "zcode-tps-monitor",
-  "version": "0.11.14",
-  "description": "Shows tokens per second for the current conversation in the ZCode Desktop composer. Requires ZCode 3.18.2 or later. Includes /tps, a multi-session dashboard, and MCP tools.",
+  "version": "0.11.15",
+  "description": "Shows the current session's tok/s live at the bottom of the ZCode Desktop composer; also provides /tps stats, a multi-session dashboard, and MCP tools. Requires ZCode 3.18.2+.",
   "description_i18n": {
-    "en": "Shows tokens per second for the current conversation in the ZCode Desktop composer. Requires ZCode 3.18.2 or later. Includes /tps, a multi-session dashboard, and MCP tools.",
-    "zh-CN": "在 ZCode 桌面端输入框底部显示当前会话的 tok/s。要求 ZCode 3.18.2 或更高版本，另提供 /tps、多会话大屏和 MCP 工具。"
+    "en": "Shows the current session's tok/s live at the bottom of the ZCode Desktop composer; also provides /tps stats, a multi-session dashboard, and MCP tools. Requires ZCode 3.18.2+.",
+    "zh-CN": "在 ZCode 桌面端输入框底部实时显示当前会话的 tok/s；另提供 /tps 统计、多会话大屏与 MCP 工具（需 ZCode ≥ 3.18.2）。"
   },
   "author": {
     "name": "Administrator"
