@@ -1,6 +1,6 @@
 ---
 name: zcode-tps-monitor
-description: Token 输出速率与吞吐监控。当用户询问 token 速率、生成速度、tok/s、模型输出快慢、TTFT(首 token 延迟),或 TPS、QPS、吞吐、接口延迟、想看实时监控大屏时使用。Token 速率读取 ZCode usage 数据库,是真实数据;业务 TPS 支持指标接口或演示数据。
+description: Token 输出速率与吞吐监控。当用户问 tok/s、token 速率、生成速度、TTFT(首 token 延迟)、TPS/QPS 或想看实时监控大屏时使用。
 ---
 
 # TPS Monitor(token 速率 + 业务吞吐)
