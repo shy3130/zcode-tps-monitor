@@ -34,8 +34,10 @@ const IDLE_EXIT_MIN = idleIdx !== -1 ? Number(args[idleIdx + 1]) : 180;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const indexHtml = fs.readFileSync(path.join(here, "index.html"), "utf8");
 
-// PID 文件:供 /tps-doctor 探测运行状态并提供停止方式
-const PID_FILE = path.join(os.homedir(), ".zcode", "tps-monitor.dashboard.pid");
+// PID 文件:供 /tps-doctor 与桥接(lib/bridge.mjs)探测运行状态并提供停止方式;
+// TPS_MONITOR_DASHBOARD_PID 可覆盖(测试)
+const PID_FILE =
+  process.env.TPS_MONITOR_DASHBOARD_PID || path.join(os.homedir(), ".zcode", "tps-monitor.dashboard.pid");
 function writePid() {
   try {
     fs.mkdirSync(path.dirname(PID_FILE), { recursive: true });

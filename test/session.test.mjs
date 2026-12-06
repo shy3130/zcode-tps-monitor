@@ -85,6 +85,7 @@ function runHook(script, payload) {
   delete env.CLAUDE_SESSION_ID;
   env.HOME = tmp;
   env.USERPROFILE = tmp;
+  env.TPS_BRIDGE = "0"; // 钩子会在 WSL 里拉起桥接服务,测试不留下脱离进程(见 test/bridge.test.mjs)
   return spawnSync(process.execPath, [path.join(PLUGIN, "hooks", script)], {
     input: JSON.stringify(payload),
     encoding: "utf8",

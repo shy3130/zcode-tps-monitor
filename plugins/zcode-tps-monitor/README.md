@@ -46,6 +46,7 @@
 | 形态 | 入口 | 说明 |
 |---|---|---|
 | 原生底栏 | `extension.mjs` | 订阅生成速率，按会话更新 ZCode 的 `composer.status`，并保存完成请求的速率 |
+| 远程桥接 | `scripts/lib/bridge.mjs` | 桌面端与 usage 库分处两岸时(WSL 等):钩子拉起大屏服务(仅监听 127.0.0.1),扩展按秒轮询 `/api/sessions`,把远端会话的速率与首字延迟按会话写进底栏;WSL 里默认开启,`TPS_BRIDGE` 显式开关 |
 | 手动统计 | `scripts/token-rate.mjs` | 查询已写入数据库的本轮和会话用量 |
 | 会话状态 | `hooks/session-start.mjs`、`hooks/prompt-submit.mjs` | 记录会话与提问时间，供手动查询和大屏使用 |
 | 自检 | `/tps-doctor`(`scripts/doctor.mjs`) | 检查 Node 版本、数据库与表结构、状态/配置文件、大屏进程;`--json` 可编程消费 |

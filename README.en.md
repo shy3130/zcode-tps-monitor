@@ -113,6 +113,8 @@ Peak and average rates use valid segments with at least **200 ms** of net genera
 
 **Why is the indicator missing after installation?** Check the ZCode version and make sure the plugin is enabled. Restart ZCode and send a new request. Run `/tps-doctor` to check the environment.
 
+**Why does the composer stay at `— tok/s` in a WSL remote workspace?** When ZCode Desktop runs on Windows and the sessions run in WSL, only local workspace sessions are registered with extensions. Remote sessions rely on the bridge: the hooks in WSL start the dashboard server, and the desktop extension polls it once a second and shows each session's rate. The bridge is on by default under WSL, and the plugin has to be installed on both the WSL and Windows sides; it takes effect after the next message. There is no live estimate: while a request is streaming, the composer shows the most recently completed request. Set `TPS_BRIDGE=0` to turn the bridge off.
+
 ## Development and contributing
 
 ```bash

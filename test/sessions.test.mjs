@@ -25,6 +25,8 @@ const PLUGIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "pl
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tps-sessions-test-"));
 const dbFile = path.join(tmp, "db.sqlite");
 process.env.ZCODE_USAGE_DB = dbFile;
+// querySessions 要读提问时刻(桥接判定当前轮、算总用时),状态文件隔离到夹具
+process.env.TPS_MONITOR_STATE_FILE = path.join(tmp, "state.json");
 process.env.TOKEN_RATE_MIN_MS = "100";
 process.env.TOKEN_RATE_MAX_MS = "60000";
 
@@ -105,12 +107,14 @@ test("每会话独立统计:同目录主会话与 actor 互不串数据,口径 m
   // 最新一轮 t_a:两段加权 187.5,与单会话 queryTurn 一致
   assert.equal(a.turn.requests, 2);
   assert.equal(a.turn.tokPerSec, 187.5);
+  assert.equal(a.turns, 2, "终身轮数:更早一轮 + 本轮");
   const q = queryTurn("sA");
   assert.equal(q.turn.tokPerSec, a.turn.tokPerSec);
   // actor:无 main 行 → 全部行口径,自己的 450 tok / 450 tok/s
   const ac = by.sActor;
   assert.equal(ac.session.totalOutput, 450);
   assert.equal(ac.turn.tokPerSec, 450);
+  assert.equal(ac.turns, 1, "actor 的轮数按全部行口径统计");
   assert.notEqual(ac.session.totalOutput, a.session.totalOutput, "actor 与主会话统计必须隔离");
   // sB 独立
   assert.equal(by.sB.session.totalOutput, 100);
@@ -142,8 +146,35 @@ test("增量缓存:首轮后新插入的行,第二次调用可见且累计正确
   assert.equal(after.session.requests, 4);
   assert.equal(after.turn.requests, 1);
   assert.equal(after.turn.tokPerSec, 100, "最新轮切换到 t_a2");
+  assert.equal(after.turns, 3, "新一轮到达后轮数加一");
   assert.equal(after.status, "generating", "新段刚完成 → generating");
   assert.equal(second.sessions[0].sessionId, "sA", "sA 变为最新活动,排到第一");
+});
+
+test("当前轮与总用时:提问时刻不晚于本轮首段才算当前轮,分状态文件优先于全局", () => {
+  const turnsOf = () => Object.fromEntries(querySessions({ fresh: true }).sessions.map((s) => [s.sessionId, s]));
+  // 没有钩子状态:不知道何时提问 → 不是当前轮,也没有总用时
+  let by = turnsOf();
+  for (const s of Object.values(by)) {
+    if (!s.turn) continue;
+    assert.equal(s.turn.current, false, s.sessionId);
+    assert.equal(s.turn.totalMs, null, s.sessionId);
+  }
+  // 全局状态:5 秒前在 sB 提问(早于 sB 本轮首段完成 2 秒)→ sB 是当前轮,总用时 2 秒;
+  // sActor 的轮在 15 分钟前、早于这次提问 → 仍按「最近一轮」展示
+  const globalStateFile = process.env.TPS_MONITOR_STATE_FILE;
+  fs.writeFileSync(globalStateFile, JSON.stringify({ sessionId: "sB", cwd: DIR_B, ts: NOW - 5000, promptTs: NOW - 5000 }));
+  by = turnsOf();
+  assert.equal(by.sB.turn.current, true);
+  assert.equal(by.sB.turn.totalMs, 2000);
+  assert.equal(by.sActor.turn.current, false);
+  assert.equal(by.sActor.turn.totalMs, null);
+  // sB 自己的分状态文件优先于全局:3.5 秒前提问 → 总用时 0.5 秒
+  const perSession = path.join(path.dirname(globalStateFile), "tps-monitor.sessions");
+  fs.mkdirSync(perSession, { recursive: true });
+  fs.writeFileSync(path.join(perSession, "sB.json"), JSON.stringify({ sessionId: "sB", ts: NOW, promptTs: NOW - 3500 }));
+  by = turnsOf();
+  assert.equal(by.sB.turn.totalMs, 500);
 });
 
 test("旧库无 session 表(CLI 子进程):usage 行 distinct 出泳道,label 退化为会话号", () => {

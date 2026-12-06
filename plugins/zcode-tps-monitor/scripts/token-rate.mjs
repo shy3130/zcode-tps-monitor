@@ -303,7 +303,8 @@ const SESSIONS_OVERLAP_MS = 10000;           // 增量回看窗口(容忍乱序/
 const sessionsStore = new Map(); // DB_PATH -> 增量缓存(键含库路径,多库/测试互不污染)
 
 function newSubsetState() {
-  return { lastAt: 0, lastItem: null, ring: [], totals: { n: 0, o: 0, r: 0, i: 0, c: 0 }, turn: null };
+  // turns/turnIds:终身轮数。初始化时由 COUNT(DISTINCT turn_id) 定值,此后只对新轮累加
+  return { lastAt: 0, lastItem: null, ring: [], turns: 0, turnIds: new Set(), totals: { n: 0, o: 0, r: 0, i: 0, c: 0 }, turn: null };
 }
 function newLaneState(cwd) {
   // main/all 两套并行口径:main_turn 行进 main,全部行进 all;读取时 main 有量则用
@@ -328,6 +329,10 @@ function ingestRow(st, row) {
   st.totals.c += row.cache_read_input_tokens ?? 0;
   // 最新轮:turn_id 变化即开新轮;turn_id 缺失(旧库)不臆造,latest 兜底展示
   const tid = row.turn_id ?? null;
+  if (tid != null && !st.turnIds.has(tid)) {
+    st.turnIds.add(tid);
+    st.turns += 1;
+  }
   if (!st.turn || st.turn.id !== tid) {
     st.turn = { id: tid, requests: 0, rated: 0, ttftMs: t.ttftMs, firstAt: t.completedAt, lastAt: t.completedAt, genMs: 0, totalOutput: 0, totalReasoning: 0, peak: null };
   }
@@ -342,10 +347,14 @@ function ingestRow(st, row) {
   }
 }
 
-function turnView(st) {
+// 最新一轮的只读视图。promptTs 是该会话最近一次提问时刻(钩子状态文件):
+// 不晚于本轮首段完成 → 本轮就是最近一问的那一轮(current),总用时从提问时刻起算;
+// 更晚说明用户已再次提问、新一轮还没有完成的段,此时本轮按「最近一轮」展示
+function turnView(st, promptTs) {
   const t = st.turn;
   if (!t || t.id == null || t.requests === 0) return null;
   const totalTok = t.totalOutput + t.totalReasoning;
+  const current = promptTs != null && promptTs <= t.firstAt && t.lastAt - promptTs < 6 * 3600_000;
   return {
     requests: t.requests,
     rated: t.rated,
@@ -358,6 +367,8 @@ function turnView(st) {
     // 与 queryTurn 同式:总产出 / 总纯生成时长(段间工具等待不计)
     tokPerSec: t.genMs >= MIN_GEN_MS && totalTok > 0 ? Math.round((totalTok / t.genMs) * 10000) / 10 : null,
     peak: t.peak,
+    current,
+    totalMs: current ? t.lastAt - promptTs : null,
   };
 }
 
@@ -415,12 +426,19 @@ function querySessions(opts = {}) {
     //    已知边角:首轮流式提交夹在窗口查询与 GROUP BY 之间的行可能被两端各计一次
     //    (同毫秒多段且跨查询边界才触发),对累计展示差一段,不再为此做全量对账。
     if (!cache.initialized) {
+      // 旧版客户端的库没有 turn_id 列:此时算不了终身轮数,累计照常
+      let turnCount = "";
+      try {
+        db.prepare("SELECT turn_id FROM model_usage LIMIT 0").get();
+        turnCount = ", COUNT(DISTINCT turn_id) t";
+      } catch {}
       const bySrc = (src) => {
         try {
           return db
             .prepare(
               "SELECT session_id, COUNT(*) n, SUM(output_tokens) o, SUM(reasoning_tokens) r," +
-                " SUM(input_tokens) i, SUM(cache_read_input_tokens) c FROM model_usage WHERE status = 'completed'" +
+                " SUM(input_tokens) i, SUM(cache_read_input_tokens) c" + turnCount +
+                " FROM model_usage WHERE status = 'completed'" +
                 src +
                 " GROUP BY session_id"
             )
@@ -434,8 +452,10 @@ function querySessions(opts = {}) {
       for (const [sid, lane] of cache.lanes) {
         const m = mainTot.get(sid);
         if (m) lane.main.totals = { n: m.n, o: m.o, r: m.r, i: m.i, c: m.c };
+        if (m?.t != null) lane.main.turns = m.t;
         const a = allTot.get(sid);
         if (a) lane.all.totals = { n: a.n, o: a.o, r: a.r, i: a.i, c: a.c };
+        if (a?.t != null) lane.all.turns = a.t;
       }
       cache.initialized = true;
     }
@@ -505,7 +525,8 @@ function querySessions(opts = {}) {
         status,
         lastAt: lastAt || null,
         latest: st.lastItem,
-        turn: turnView(st),
+        turns: st.turns,
+        turn: turnView(st, lastPromptTs(sid)),
         history: st.ring.slice(-histMax),
         session,
       });
@@ -714,4 +735,4 @@ if (process.argv[1] && process.argv[1].endsWith("token-rate.mjs")) {
   }
 }
 
-export { query, queryTurn, querySessions, formatLine, formatTurnLine, formatTurnTable, buildTurnCard, fmtCompact, fmtNum };
+export { query, queryTurn, querySessions, formatLine, formatTurnLine, formatTurnTable, buildTurnCard, fmtCompact, fmtNum, sparkBars };
