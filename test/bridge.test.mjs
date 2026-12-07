@@ -109,7 +109,10 @@ test("钩子拉起桥接服务:不在才拉起、在则复用,服务退出时清
   assert.deepEqual(await fetchBridgeSessions(), [], "夹具库没有任何请求 → 空泳道");
   process.kill(pid);
   pid = 0;
-  await waitFor(() => !fs.existsSync(pidFile), 5000, "服务退出后应清掉 PID 文件");
+  // Windows 上 process.kill 是强制终止,服务来不及跑 exit 收尾,PID 文件不会删;只在不强制终止的平台上验证
+  if (process.platform !== "win32") {
+    await waitFor(() => !fs.existsSync(pidFile), 5000, "服务退出后应清掉 PID 文件");
+  }
 });
 
 test("扩展桥接:远端会话按会话写底栏,工作台会话不被覆盖,内容没变不重复写", async (t) => {
@@ -242,10 +245,11 @@ test("扩展桥接:远端会话按会话写底栏,工作台会话不被覆盖,�
   assert.equal(panel.total, 2, "总数 = 本机总数 + 并入的远端泳道");
   assert.equal(panel.focusedSessionId, "sess-remote");
 
-  // 服务恢复、速率变了:重新连上并再写一次
+  // 服务恢复、速率变了:重新连上并再写一次。断开后按 5 秒退避重试,等待上限要留出余量
+  // (与退避间隔等长会在慢机器上偶发超时)
   remote.latest = { ...remote.latest, tokPerSec: 70 };
   failing = false;
-  await waitFor(() => display.get("sess-remote") === "70.0 tok/s");
+  await waitFor(() => display.get("sess-remote") === "70.0 tok/s", 10000);
   assert.match(
     fs.readFileSync(logFile, "utf8"),
     /"event":"show","sessionId":"sess-remote","text":"70\.0 tok\/s"\}\n\{"time":"[^"]+","event":"up","sessions":2\}/
