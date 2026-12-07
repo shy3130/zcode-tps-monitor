@@ -1,6 +1,7 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { snapshot } from "./scripts/lib/collect-core.mjs";
+import { bridgeLastError, fetchBridgeSessions, pollBridge } from "./scripts/lib/bridge.mjs";
 
 const numbers = new Intl.NumberFormat("en-US");
 const compactNumbers = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
@@ -11,6 +12,9 @@ const englishCount = (value, noun) => `${countText(value)} ${noun}${value === 1 
 const seconds = (ms, unit) => ms == null ? "—" : `${(ms / 1000).toFixed(1)} ${unit}`;
 const netTime = (ms, copy) => ms > 0 && ms < 1000 ? `${ms} ${copy.milliseconds}` : seconds(ms || null, copy.seconds);
 const bolt = "⚡\uFE0F";
+// 桥接轮询:取到数据每秒一次;探不到服务(会话主机不是远端、钩子还没跑过)时 5 秒一次
+const BRIDGE_INTERVAL_MS = 1000;
+const BRIDGE_RETRY_MS = 5000;
 
 const chinese = {
   live: "流式估算",
@@ -170,6 +174,79 @@ export async function activate(ctx) {
       .map(({ sessionId }) => restore(sessionId)));
   }
 
+  // 远程工作区桥接(WSL 等,见 scripts/lib/bridge.mjs):桌面端只把本地工作区的会话登记
+  // 给扩展,登记不到的会话改由桥接数据驱动。底栏按「应用 → 工作区 → 会话」叠加取值,
+  // 会话级只要有会话 ID 就能生效,不需要会话被登记。
+  const workbench = new Set();
+  const trackWorkbench = (sessions) => {
+    workbench.clear();
+    for (const { sessionId } of sessions) workbench.add(sessionId);
+    return sessions;
+  };
+  let bridgeLanes = [];
+  const bridgeShown = new Map(); // sessionId -> 已写进底栏的 { text, tooltip },变了才再写
+  // 排障开关:数据目录里放一个空的 bridge.debug 文件(或设 TPS_BRIDGE_DEBUG)才写
+  // bridge.debug.log,只记状态变化与实际写入;超过 64 KB 截掉前一半
+  const bridgeDebug = join(ctx.extension.dataPath, "bridge.debug");
+  const bridgeDebugLog = `${bridgeDebug}.log`;
+  function bridgeLog(event, detail = {}) {
+    if (!process.env.TPS_BRIDGE_DEBUG && !existsSync(bridgeDebug)) return;
+    try {
+      if (existsSync(bridgeDebugLog) && statSync(bridgeDebugLog).size > 64 * 1024) {
+        writeFileSync(bridgeDebugLog, readFileSync(bridgeDebugLog, "utf8").split("\n").slice(-200).join("\n"));
+      }
+      appendFileSync(bridgeDebugLog, `${JSON.stringify({ time: new Date().toISOString(), event, ...detail })}\n`);
+    } catch {}
+  }
+  async function showBridge() {
+    const { sparkBars } = await import("./scripts/token-rate.mjs");
+    for (const lane of bridgeLanes) {
+      // 工作台里的会话由生成事件驱动,桥接不抢
+      if (workbench.has(lane.sessionId)) continue;
+      const rate = lane.latest?.tokPerSec;
+      const text = rate == null ? "— tok/s" : `${rateValue(rate)} tok/s`;
+      const turn = lane.turn && { ...lane.turn, spark: sparkBars(lane.history.slice(-8)) };
+      const summary = { sessionTurns: lane.turns, turn, current: turn?.current === true };
+      const tooltip = rateTooltip(text, summary, rate == null ? "" : copy.last, copy);
+      const previous = bridgeShown.get(lane.sessionId);
+      if (previous?.text === text && previous.tooltip === tooltip) continue;
+      ctx.slots.update("tps", { text, tooltip }, { sessionId: lane.sessionId });
+      bridgeShown.set(lane.sessionId, { text, tooltip });
+      bridgeLog("show", { sessionId: lane.sessionId, text });
+    }
+  }
+  const refreshBridge = () => showBridge().catch((error) => ctx.log.warn("Could not show the TPS bridge", error));
+  let bridgeUp = false;
+  let bridgeError = null;
+  let bridgeTimer;
+  async function pollBridgeTick() {
+    // 取不到就沿用上一轮数据;探不到服务(会话主机不是远端、钩子还没跑过)时放慢重试
+    let lanes = null;
+    let failed = false;
+    try {
+      lanes = await fetchBridgeSessions();
+      if (lanes) {
+        bridgeLanes = lanes;
+        await showBridge();
+      }
+    } catch (error) {
+      failed = true;
+      ctx.log.warn("Could not read the TPS bridge", error);
+    }
+    // 只在状态变化时记日志:连上、断开,或断开期间失败原因变了
+    const error = lanes ? null : bridgeLastError();
+    if (!!lanes !== bridgeUp || (error && error !== bridgeError)) {
+      bridgeUp = !!lanes;
+      bridgeError = error;
+      bridgeLog(bridgeUp ? "up" : "down", { sessions: lanes?.length ?? 0, ...(error ? { error } : {}) });
+    }
+    bridgeTimer = setTimeout(pollBridgeTick, lanes && !failed ? BRIDGE_INTERVAL_MS : BRIDGE_RETRY_MS);
+    bridgeTimer.unref?.();
+  }
+  if (pollBridge()) {
+    bridgeTimer = setTimeout(pollBridgeTick, 0);
+    bridgeTimer.unref?.();
+  }
   show(null);
   ctx.env?.onDidChange?.(({ locale }) => {
     const next = copyForLocale(locale);
@@ -177,6 +254,7 @@ export async function activate(ctx) {
     copy = next;
     show(null);
     for (const sessionId of new Set([...completed.keys(), ...estimates.keys()])) show(sessionId);
+    refreshBridge();
   });
   ctx.views.register("dashboard", {
     entry: "./dashboard/index.html",
@@ -191,7 +269,12 @@ export async function activate(ctx) {
             if (requestRate == null) return session;
             return { ...session, requestRate, requestRateEstimated: estimate != null };
           });
-          return { ...data, sessions, focusedSessionId: view.sessionId };
+          // 远端会话只存在于会话主机的 usage 库,并入泳道;同 ID 时以本机数据为准
+          const lanes = new Map(bridgeLanes.map((lane) => [lane.sessionId, lane]));
+          for (const session of sessions) lanes.set(session.sessionId, session);
+          const merged = [...lanes.values()].sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0));
+          const total = (data.total ?? data.sessions.length) + merged.length - sessions.length;
+          return { ...data, sessions: merged, total, focusedSessionId: view.sessionId };
         },
       },
       metrics: { run: () => snapshot({}) },
@@ -203,7 +286,7 @@ export async function activate(ctx) {
         : "app";
     return ctx.views.open("dashboard", target);
   });
-  ctx.workbench.onDidChange(({ sessions }) => restoreVisible(sessions));
+  ctx.workbench.onDidChange(({ sessions }) => restoreVisible(trackWorkbench(sessions)));
   ctx.models.onDidGenerate(({ sessionId, requestId, phase, outputTokensPerSecond: rate }) => {
     if (!Number.isFinite(rate) || rate <= 0) return;
     const previous = estimates.get(sessionId);
@@ -227,5 +310,5 @@ export async function activate(ctx) {
     }
     return refreshStats(sessionId, true);
   });
-  await restoreVisible(await ctx.workbench.visibleSessions());
+  await restoreVisible(trackWorkbench(await ctx.workbench.visibleSessions()));
 }

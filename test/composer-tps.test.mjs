@@ -13,6 +13,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   process.env.ZCODE_USAGE_DB = join(root, "usage.sqlite");
   process.env.TPS_MONITOR_STATE_FILE = join(root, "state.json");
   process.env.TPS_MONITOR_SESSIONS_DIR = join(root, "sessions");
+  process.env.TPS_BRIDGE = "0"; // 关掉远程桥接轮询:测试不碰真机上可能在跑的桥接服务(见 test/bridge.test.mjs)
   process.env.TOKEN_RATE_MIN_MS = "1";
   mkdirSync(process.env.TPS_MONITOR_SESSIONS_DIR);
   const db = new DatabaseSync(process.env.ZCODE_USAGE_DB);

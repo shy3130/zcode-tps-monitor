@@ -1,6 +1,6 @@
 {
   "name": "zcode-tps-monitor",
-  "version": "0.11.15",
+  "version": "0.11.16",
   "description": "Shows the current session's tok/s live at the bottom of the ZCode Desktop composer; also provides /tps stats, a multi-session dashboard, and MCP tools. Requires ZCode 3.18.2+.",
   "author": {
     "name": "Administrator"
