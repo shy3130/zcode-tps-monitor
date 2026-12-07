@@ -1,5 +1,5 @@
 ---
-description: 自检 zcode-tps-monitor 插件:数据库、依赖与运行状态排查
+description: 插件自检:数据库、依赖与运行状态
 ---
 
 运行插件自检并以中文向用户汇报结果。

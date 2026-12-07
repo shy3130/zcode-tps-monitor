@@ -1,5 +1,5 @@
 ---
-description: 打开 TPS 实时监控大屏(浏览器页面,每秒自动刷新)
+description: 打开 TPS 多会话实时监控大屏
 ---
 
 拉起 zcode-tps-monitor 的实时监控大屏并在浏览器中打开。

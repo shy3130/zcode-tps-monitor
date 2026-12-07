@@ -1,5 +1,5 @@
 ---
-description: 查看 TPS 吞吐、延迟分位数、错误率与系统资源快照
+description: 查看 TPS 吞吐、延迟与错误率快照
 ---
 
 使用 zcode-tps-monitor 插件获取吞吐指标并以中文清晰展示。
