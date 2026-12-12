@@ -17,7 +17,8 @@
      性能铁律:动画只走 transform/opacity;列表容器不加滤镜;隐藏标签页即停轮询。 */
   :root {
     --bg: #050609;
-    --ink: #f2f5fa; --dim: #9aa4bb; --faint: #5c6578;
+    /* dim-soft:用于叠在卡片/悬停底色上的次级文字,不带 opacity,保证 AA(≥4.5:1) */
+    --ink: #f2f5fa; --dim: #9aa4bb; --dim-soft: #8b95ab; --faint: #5c6578;
     --em: #34d399; --bl: #60a5fa; --am: #f6c76b; --rd: #f4718a;
     --hair: rgba(255, 255, 255, .08); --hair2: rgba(255, 255, 255, .14);
     --core: rgba(255, 255, 255, .035); --core2: rgba(255, 255, 255, .06);
@@ -27,7 +28,7 @@
     /* 曲线画布取色(日间主题只覆盖变量,画布每帧现读) */
     --chart-grid: rgba(255, 255, 255, .06);
     --chart-label: rgba(178, 188, 208, .9);
-    --chart-empty: rgba(154, 164, 187, .55);
+    --chart-empty: rgba(154, 164, 187, .85);
     --chart-soft: rgba(52, 211, 153, .28);
     --chart-avg: rgba(96, 165, 250, .5);
   }
@@ -35,13 +36,14 @@
   html[data-theme="light"] {
     color-scheme: light;
     --bg: #eef1f6;
-    --ink: #1b2333; --dim: #55607a; --faint: #8b95ab;
-    --em: #0c8f63; --bl: #2f6fd6; --am: #b07a12; --rd: #d9486f;
+    /* 日间把 em/bl 压深一档:10px 标签文字也需 ≥4.5:1(chip 大号数字顺带更清晰) */
+    --ink: #1b2333; --dim: #55607a; --dim-soft: #5c6779; --faint: #8b95ab;
+    --em: #087a54; --bl: #2a63c3; --am: #b07a12; --rd: #d9486f;
     --hair: rgba(23, 32, 51, .09); --hair2: rgba(23, 32, 51, .16);
     --core: rgba(23, 32, 51, .035); --core2: rgba(23, 32, 51, .06);
     --chart-grid: rgba(23, 32, 51, .09);
     --chart-label: rgba(43, 54, 76, .9);
-    --chart-empty: rgba(85, 96, 122, .6);
+    --chart-empty: rgba(75, 85, 104, .9);
     --chart-soft: rgba(12, 143, 99, .2);
     --chart-avg: rgba(47, 111, 214, .45);
   }
@@ -60,7 +62,7 @@
   html[data-theme="light"] .lanes { scrollbar-color: rgba(23, 32, 51, .22) transparent; }
   html[data-theme="light"] .follow:hover,
   html[data-theme="light"] .theme-toggle:hover { border-color: rgba(23, 32, 51, .35); }
-  html[data-theme="light"] .lane .dot { background: #b9c2d4; }
+  html[data-theme="light"] .lane .dot { background: #6f7990; }
   html[data-theme="light"] .lane.idl .spark { color: #98a2b8; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; }
@@ -151,13 +153,13 @@
     content: ""; position: absolute; left: 0; top: 22%; bottom: 22%; width: 2px; border-radius: 2px;
     background: var(--em); box-shadow: 0 0 10px rgba(52, 211, 153, .8);
   }
-  .lane .dot { width: 7px; height: 7px; border-radius: 50%; background: #4b5568; }
+  .lane .dot { width: 7px; height: 7px; border-radius: 50%; background: #6b768c; }
   .lane.gen .dot { background: var(--em); animation: pulse 1.6s var(--ease) infinite; }
   .lane.act .dot { background: var(--bl); }
   .who { min-width: 0; }
   .who .nm { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .who .nm .mdl { font-weight: 400; font-size: 10px; color: var(--dim); margin-left: 7px; letter-spacing: .03em; }
-  .who .dir { font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .75; margin-top: 1px; }
+  .who .dir { font-size: 11px; color: var(--dim-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
   .spark { width: 92px; height: 30px; color: var(--em); opacity: .9; flex: none; }
   .lane.act .spark { color: var(--bl); } .lane.idl .spark { color: #74809b; }
   .spark .ln { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
@@ -167,7 +169,7 @@
   .lane.idl .nums .rt { color: var(--dim); }
   .nums .rt i { font-style: normal; font-size: 10px; color: var(--dim); margin-left: 3px; font-weight: 400; }
   .nums .sub { font-size: 10.5px; color: var(--dim); margin-top: 1px; white-space: nowrap; }
-  .tm { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 10.5px; color: var(--dim); opacity: .7; }
+  .tm { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 10.5px; color: var(--dim-soft); }
   @media (max-width: 560px) { .spark { display: none; } }
   .empty { color: var(--dim); font-size: 13px; text-align: center; padding: 44px 0; }
 
@@ -181,7 +183,7 @@
   .state.act { color: var(--bl); border: 1px solid rgba(96, 165, 250, .3); background: rgba(96, 165, 250, .07); }
   .state.idl { color: var(--dim); border: 1px solid var(--hair2); background: var(--core); }
   .dhead .mdl { font-size: 11px; color: var(--dim); }
-  .dhead .dir { font-size: 11px; color: var(--dim); margin-left: auto; opacity: .8; font-family: var(--mono); max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dhead .dir { font-size: 11px; color: var(--dim-soft); margin-left: auto; font-family: var(--mono); max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .hero { display: flex; align-items: baseline; gap: 12px; margin: 20px 6px 4px; flex-wrap: wrap; }
   .hero .big {
@@ -216,7 +218,7 @@
   .sys .meter i { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--bl); transition: width .8s var(--ease); }
   .sys .meter.warn i { background: var(--am); } .sys .meter.crit i { background: var(--rd); }
 
-  footer { text-align: center; color: var(--dim); opacity: .6; font-size: 11px; margin-top: 20px; letter-spacing: .04em; }
+  footer { text-align: center; color: var(--dim-soft); font-size: 11px; margin-top: 20px; letter-spacing: .04em; }
 </style>
 </head>
 <body>
