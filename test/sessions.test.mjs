@@ -134,15 +134,18 @@ test("增量缓存:首轮后新插入的行,第二次调用可见且累计正确
   const first = querySessions(); // 走缓存路径建立水位
   const before = first.sessions.find((s) => s.sessionId === "sA");
   assert.equal(before.session.totalOutput, 360);
-  // 新一轮到达:100 tok / 1000ms = 100 tok/s,刚刚完成
+  // 新一轮到达:100 tok(含 40 个思考 token) / 1000ms = 100 tok/s
   const db = new DatabaseSync(dbFile);
   db.prepare(
-    "INSERT INTO model_usage VALUES (?, 'completed', 'main_turn', 'test-model', ?, 0, 120000, 118000, ?, ?, ?, ?)"
+    "INSERT INTO model_usage VALUES (?, 'completed', 'main_turn', 'test-model', ?, 40, 120000, 118000, ?, ?, ?, ?)"
   ).run("sA", 100, NOW + 10_000, NOW + 11_000, 500, "t_a2");
   db.close();
   const second = querySessions(); // 非 fresh:增量拉新行
   const after = second.sessions.find((s) => s.sessionId === "sA");
   assert.equal(after.session.totalOutput, 460, "累计应加上新段");
+  assert.equal(after.session.totalReasoning, 40);
+  assert.equal(after.latest.tokPerSec, 100, "远程底栏使用最近一段速率");
+  assert.equal(after.history.at(-1), 100);
   assert.equal(after.session.requests, 4);
   assert.equal(after.turn.requests, 1);
   assert.equal(after.turn.tokPerSec, 100, "最新轮切换到 t_a2");
@@ -182,7 +185,7 @@ test("旧库无 session 表(CLI 子进程):usage 行 distinct 出泳道,label �
   const db2File = path.join(tmp2, "db.sqlite");
   const db2 = buildDb(db2File);
   db2.prepare(
-    "INSERT INTO model_usage VALUES (?, 'completed', 'main_turn', 'test-model', ?, 0, 120000, 118000, ?, ?, ?, ?)"
+    "INSERT INTO model_usage VALUES (?, 'completed', 'main_turn', 'test-model', ?, 70, 120000, 118000, ?, ?, ?, ?)"
   ).run("sX", 200, NOW - 3000, NOW - 2000, 400, "t_x");
   db2.close();
   const res = spawnSync(process.execPath, [path.join(PLUGIN, "scripts", "token-rate.mjs"), "--sessions", "--json"], {
@@ -203,5 +206,6 @@ test("旧库无 session 表(CLI 子进程):usage 行 distinct 出泳道,label �
     timeout: 15000,
   });
   assert.match(res2.stdout, /sX/);
+  assert.match(res2.stdout, /本轮 200 tok\/s · 累计 200 tok/);
   assert.match(res2.stdout, /生成中|活跃|空闲/);
 });

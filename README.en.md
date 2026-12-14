@@ -95,7 +95,8 @@ You can also call `/tps` and `/tps-doctor` by their full names, `/zcode-tps-moni
 | Composer `tok/s` | The request rate reported by ZCode. The plugin shows an estimate during generation and saves the request rate when it completes. |
 | Time to first token and net generation | Time to first token measures the delay from the start of the first request segment to its first token. Net generation adds the time from the first token to completion for each segment. Durations under one second are displayed in milliseconds. |
 | Total time | Usually measured from the turn's prompt until the last segment completes. Includes the initial wait for the first token and time spent running tools between segments. |
-| Peak and average | A segment's rate is its output plus reasoning tokens divided by its net generation time in seconds. The peak is the highest valid segment rate. The average divides the total tokens from valid segments by their combined net generation time. |
+| Peak and average | A segment's rate is its output token count divided by its net generation time in seconds. The peak is the highest valid segment rate. The average divides the output tokens from valid segments by their combined net generation time. |
+| Output and reasoning | Rates and cumulative output use ZCode's `output_tokens`. The monitor shows `reasoning_tokens` as a breakdown of that count and never adds them again. |
 
 Peak and average rates use valid segments with at least **200 ms** of net generation. Shorter segments still contribute to the segment and token counts and to measurable net generation time. The tooltip shows “Sample too short” when there are no valid samples. The composer and tooltip shorten large numbers with `k/M/B` for thousands, millions, and billions. Calculations use the original values.
 

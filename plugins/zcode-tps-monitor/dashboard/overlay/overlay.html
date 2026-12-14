@@ -155,22 +155,20 @@
     }
 
     // 统计小字:单行模式空间有限,只留输出与累计;卡片模式给全量
-    var cum = s ? fmtCompact((s.totalOutput || 0) + (s.totalReasoning || 0)) : "-";
+    var cum = s ? fmtCompact(s.totalOutput || 0) : "-";
+    var out = src ? (src === t ? t.totalOutput : l.outputTokens) || 0 : null;
     if (lineMode) {
-      var out = src === t
-        ? (t.totalOutput || 0) + (t.totalReasoning || 0)
-        : l ? (l.outputTokens || 0) + (l.reasoningTokens || 0) : null;
       $("info").textContent = src ? "输出 " + fmtNum(out) + " · 累计 " + cum : "暂无会话数据";
     } else if (t) {
       $("info").textContent =
         "首字 " + fmtSec(t.ttftMs) +
-        " · 输出 " + fmtNum((t.totalOutput || 0) + (t.totalReasoning || 0)) + " tok" +
+        " · 输出 " + fmtNum(out) + " tok" +
         " · 累计 " + cum +
         " · " + t.requests + " 段";
     } else if (l) {
       $("info").textContent =
         "首字 " + fmtSec(l.ttftMs) +
-        " · 输出 " + fmtNum((l.outputTokens || 0) + (l.reasoningTokens || 0)) + " tok" +
+        " · 输出 " + fmtNum(out) + " tok" +
         " · 累计 " + cum +
         " · - 段";
     } else {

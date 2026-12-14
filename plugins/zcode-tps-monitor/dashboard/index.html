@@ -338,7 +338,7 @@ const translations = {
     noSamples: "暂无速率样本",
     first: "首字",
     output: "输出",
-    reasoning: "思考",
+    reasoning: (n) => `（其中思考 ${fmtNum(n)} tok）`,
     generation: "生成",
     peak: "峰",
     segmentUnit: () => "段",
@@ -390,7 +390,7 @@ const translations = {
     noSamples: "No rate samples",
     first: "TTFT",
     output: "Output",
-    reasoning: "reasoning",
+    reasoning: (n) => ` (${fmtNum(n)} tok for reasoning)`,
     generation: "Generation",
     peak: "Peak",
     segmentUnit: (n) => n === 1 ? "segment" : "segments",
@@ -503,7 +503,7 @@ function updateLanes(sessions, total) {
     const rtxt = r == null ? "--" : rate1(r);
     if (rtxt !== n.lastRate) { n.rt.textContent = rtxt; if (r != null && n.lastRate !== null && s.status === "generating") bump(n.rt); n.lastRate = rtxt; }
     const seg = s.turn && s.turn.requests > 1 ? `${s.turn.requests} ${copy.segmentUnit(s.turn.requests)} · ` : "";
-    n.sub.textContent = s.session ? seg + copy.cumulative + " " + fmtCompact(s.session.totalOutput + s.session.totalReasoning) : copy.noData;
+    n.sub.textContent = s.session ? seg + copy.cumulative + " " + fmtCompact(s.session.totalOutput) : copy.noData;
     n.tm.textContent = s.lastAt ? hhmm(s.lastAt) : "--:--";
   }
   if (!sessions.length) {
@@ -603,8 +603,8 @@ function renderDetail(s) {
   if (s.turn) {
     const t = s.turn;
     $("dSub").innerHTML =
-      copy.first + " <b>" + (t.ttftMs != null ? (t.ttftMs / 1000).toFixed(1) : "-") + "s</b> · " + copy.output + " <b>" + fmtNum(t.totalOutput) +
-      (t.totalReasoning ? " +" + fmtNum(t.totalReasoning) + " " + copy.reasoning : "") + "</b> tok · " + copy.generation + " <b>" +
+      copy.first + " <b>" + (t.ttftMs != null ? (t.ttftMs / 1000).toFixed(1) : "-") + "s</b> · " + copy.output + " <b>" + fmtNum(t.totalOutput) + "</b> tok" +
+      (t.totalReasoning ? copy.reasoning(t.totalReasoning) : "") + " · " + copy.generation + " <b>" +
       (t.genMs > 0 ? (t.genMs / 1000).toFixed(1) : "-") + "s</b>" +
       (t.requests > 1 ? " · <b>" + t.requests + "</b> " + copy.segmentUnit(t.requests) + " · " + copy.peak + " <b>" + rate1(t.peak) + "</b>" : "") +
       " · ⏱ " + hhmmss(t.lastAt);
@@ -618,7 +618,7 @@ function renderDetail(s) {
   const ses = s.session;
   $("cAvg").textContent = ses && ses.avg != null ? rate1(ses.avg) : "--";
   $("cMax").textContent = ses && ses.max != null ? rate1(ses.max) : "--";
-  $("cCum").innerHTML = ses ? fmtCompact(ses.totalOutput + ses.totalReasoning) + "<i>tok</i>" : "--";
+  $("cCum").innerHTML = ses ? fmtCompact(ses.totalOutput) + "<i>tok</i>" : "--";
   $("cReq").innerHTML = ses ? withUnit(fmtNum(ses.requests), copy.requestUnit) : "--";
   chartHist = s.history || [];
   const sig = s.sessionId + ":" + chartHist.length + ":" + (chartHist[chartHist.length - 1] ?? "");
@@ -683,7 +683,7 @@ function renderSessions(r) {
   $("sTotal").innerHTML = withUnit(r.total ?? list.length, copy.sessionUnit);
   $("sGen").innerHTML = withUnit(gen, copy.sessionUnit);
   $("sAct").innerHTML = withUnit(act, copy.sessionUnit);
-  let cum = 0; for (const s of list) if (s.session) cum += s.session.totalOutput + s.session.totalReasoning;
+  let cum = 0; for (const s of list) if (s.session) cum += s.session.totalOutput;
   $("sCum").innerHTML = fmtCompact(cum) + "<i>tok</i>";
 }
 

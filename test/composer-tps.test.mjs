@@ -200,7 +200,7 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   addMessage.run("sess-wide", JSON.stringify({ role: "user" }));
   for (let i = 0; i < 8; i++) {
     const at = now - 10_000 + i * 1_100;
-    addRequest.run("sess-wide", 300 + 20 * i, at, at + 1_000, i ? 500 : 125_000, "turn-wide");
+    addRequest.run("sess-wide", 450 + 20 * i, at, at + 1_000, i ? 500 : 125_000, "turn-wide");
   }
   db.prepare("UPDATE model_usage SET reasoning_tokens = ? WHERE session_id = ?").run(400, "sess-wide");
   await current.generate("sess-wide", "final", 123.4);
@@ -209,7 +209,8 @@ test("composer shows and restores per-session TPS on ZCode 3.18.2 and later", as
   assert.match(current.tooltips.get("sess-a"), /\nTrend █▆▁\nOutput 1\.7k tok/);
   const wide = current.tooltips.get("sess-wide");
   assert.doesNotMatch(wide, /Trend/);
-  assert.match(wide, /Output 3k tok · Reasoning 3\.2k tok/);
+  assert.match(wide, /Output 4\.2k tok · Reasoning 3\.2k tok/);
+  assert.match(wide, /Peak 590\.0 tok\/s · Avg 520\.0 tok\/s/);
   assert.match(wide, /\nTotal [\d.]+ s\n\n📊 Open TPS monitor →$/);
   assert.ok(wide.length <= 200);
 

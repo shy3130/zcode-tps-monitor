@@ -35,12 +35,13 @@ const { DatabaseSync } = await import("node:sqlite");
   );
   // 时间戳用真实纪元毫秒(--current 守卫与提问时刻比较,必须同量纲)
   const T0 = Date.now() - 60000;
-  // 速率 = (output + reasoning) / genMs;turn_id 按用户轮次分组,本轮 = 最新 turn_id
-  ins.run("s1", 500, 100, T0 + 1000, T0 + 2000, 800, "t_old");  // gen 1000ms → 600 tok/s(验证思考 token 计入分子)
+  // output 已含 reasoning;turn_id 按用户轮次分组,本轮 = 最新 turn_id
+  ins.run("s1", 500, 100, T0 + 1000, T0 + 2000, 800, "t_old");  // gen 1000ms → 500 tok/s
   ins.run("s1", 900, 0, T0 + 2000, T0 + 5000, 700, "t_old");    // gen 3000ms → 300 tok/s
   ins.run("s1", 80, 0, T0 + 6500, T0 + 7000, 450, "t_new");     // gen 500ms  → 160 tok/s(本轮第 1 段)
   ins.run("s1", 20, 0, T0 + 7550, T0 + 7600, 100, "t_new");     // gen 50ms < MIN → 无速率,但计入累计
   ins.run("s1", 220, 0, T0 + 9000, T0 + 10100, 600, "t_new");   // gen 1100ms → 200 tok/s(本轮第 2 段 = 会话最新)
+  ins.run("reasoning", 320, 20, T0, T0 + 1600, 400, "t_reasoning");
   // 非 main_turn:主对话存在时必须被排除
   db.exec(`INSERT INTO model_usage VALUES ('s1', 'completed', 'sub', 'test-model', 999, 0, 120000, 118000, ${T0 + 8000}, ${T0 + 9000}, 500, 't_new')`);
   // 其他会话里更新的完成请求:验证无显式会话时优先状态文件而非"全局最近"
@@ -67,11 +68,23 @@ test("fmtNum 千分位", () => {
   assert.equal(fmtNum(275), "275");
 });
 
-test("速率含思考 token:600 = (500+100)/1s", () => {
+test("单段速率只计输出总数,思考 token 保留为明细", () => {
   const r = query("s1");
   const first = r.history[0]; // 最早一条
   assert.equal(first.outputTokens, 500);
-  assert.equal(first.tokPerSec, 600);
+  assert.equal(first.reasoningTokens, 100);
+  assert.equal(first.tokPerSec, 500);
+});
+
+test("推理模型:320 个输出中有 20 个思考,1.6 秒应为 200 tok/s,累计仍为 320", () => {
+  const r = queryTurn("reasoning");
+  assert.equal(r.turn.tokPerSec, 200);
+  assert.equal(r.turn.peak, 200);
+  assert.equal(r.turn.totalReasoning, 20);
+  assert.match(formatLine(query("reasoning")), /输出 320 tok（其中思考 20 tok）.*累计 320 tok/);
+  assert.match(formatTurnLine(r), /输出 320 tok（其中思考 20 tok） · 累计 320/);
+  assert.match(formatTurnTable(r), /320 tok（其中思考 20 tok）.*\| 320 tok \|/);
+  assert.match(buildTurnCard(r), /累计<\/div><div class="tabular-nums">320</);
 });
 
 test("头条取最近有效样本,且排除无效与非主对话行", () => {
@@ -85,8 +98,8 @@ test("头条取最近有效样本,且排除无效与非主对话行", () => {
 test("窗口统计与会话累计(独立 SUM,不受窗口限制)", () => {
   const r = query("s1");
   assert.equal(r.session.samples, 4);
-  assert.equal(r.session.avg, 315);            // (600+300+160+200)/4
-  assert.equal(r.session.max, 600);
+  assert.equal(r.session.avg, 290);            // (500+300+160+200)/4
+  assert.equal(r.session.max, 500);
   assert.equal(r.session.totalOutput, 1720);   // 500+900+80+20+220(含无效速率行)
   assert.equal(r.session.totalReasoning, 100);
   assert.equal(r.session.requests, 5);         // 5 条 main_turn(sub 不计)
@@ -95,8 +108,8 @@ test("窗口统计与会话累计(独立 SUM,不受窗口限制)", () => {
 test("行文案:上轮标注、思考 token、会话累计", () => {
   const line = formatLine(query("s1"));
   assert.match(line, /\(上轮\)/);
-  assert.match(line, /近4次均 315 \/ 峰 600/);
-  assert.match(line, /累计 1\.8k tok/);         // 1720+100
+  assert.match(line, /近4次均 290 \/ 峰 500/);
+  assert.match(line, /累计 1\.7k tok/);
 });
 
 test("本轮统计:按最新 turn_id 圈定,多段加权速率", () => {
@@ -117,7 +130,7 @@ test("本轮文案:默认引用块结构(速率加粗、段数在首字后、· 
   assert.match(line, /⚡ \*\*187\.5 tok\/s\*\*/, "quote 默认加粗");
   assert.match(line, /首字 0\.5s · 3 段 · 输出/, "段数紧跟首字");
   assert.match(line, /输出 320 tok · 峰 200/);
-  assert.match(line, /累计 1\.8k .*净 [\d.]+s \/ 总 [\d.]+s/, "净/总在累计之后");
+  assert.match(line, /累计 1\.7k .*净 [\d.]+s \/ 总 [\d.]+s/, "净/总在累计之后");
   assert.ok(!/[▁▂▃▄▅▆▇█]/.test(line), "单行不显示走势柱");
   assert.ok((line.match(/ · /g) || []).length >= 4, "中点分段");
   assert.ok(!line.includes(" │ "), "默认无竖线");
@@ -140,7 +153,7 @@ test("本轮表格:三行 GFM、八列齐全、速率加粗、无数据时为空
   assert.match(rows[1], /^\|:---:\|:---:\|:---:\|:---:\|:---:\|:---:\|:---:\|:---:\|$/);
   assert.match(rows[2], /\*\*187\.5\*\* tok\/s/);
   assert.match(rows[2], /▂▇▃ ×3/, "走势单元格(注入 spark)");
-  assert.match(rows[2], /1\.8k tok/);
+  assert.match(rows[2], /1\.7k tok/);
   assert.equal(formatTurnTable({ turn: null }), "");
 });
 

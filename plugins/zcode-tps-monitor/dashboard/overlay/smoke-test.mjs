@@ -53,7 +53,7 @@ function buildFixture() {
     "INSERT INTO model_usage (id, session_id, turn_id, query_source, provider_id, model_id, status," +
     " started_at, first_token_at, completed_at, time_to_first_token_ms," +
     " input_tokens, output_tokens, reasoning_tokens, cache_read_input_tokens) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
-  // 会话 A:两段均有效(gen ≥ 200ms 且有产出),本轮即时速率 = (600+700)/3.0s = 433.3
+  // 会话 A:首段的 500 已含 100 个思考 token,本轮即时速率 = (500+700)/3.0s = 400
   insSession.run("smoke-a", path.join(TMP, "dirA"), now, now);
   insUsage.run("a1", "smoke-a", "turn-a", "main_turn", "p", "m", "completed",
     now - 13000, now - 12000, now - 11000, 900, 1000, 500, 100, 0);
@@ -191,7 +191,8 @@ async function main() {
     assert.equal(d.status, "generating", "最近完成在 8s 内");
     assert.ok(d.turn, "turn 非空");
     assert.equal(d.turn.requests, 2, "本轮两段");
-    assert.equal(d.turn.tokPerSec, 433.3, "本轮即时速率 (600+700)/3.0s");
+    assert.equal(d.turn.tokPerSec, 400, "本轮即时速率 (500+700)/3.0s");
+    assert.equal(d.turn.totalReasoning, 100, "保留思考明细");
     assert.equal(d.turn.totalOutput, 1200, "本轮输出");
     assert.ok(d.session, "session 非空");
     assert.equal(d.session.totalOutput, 1200, "会话累计输出");
@@ -257,7 +258,7 @@ async function main() {
     assert.equal(d.sessionId, "smoke-a", "跟随用户显式记录的主会话");
     assert.equal(d.follow.source, "global-state", "follow.source=global-state");
     assert.ok(d.turn, "turn 非空");
-    assert.equal(d.turn.tokPerSec, 433.3, "主会话本轮速率,而非被 actor 顶掉");
+    assert.equal(d.turn.tokPerSec, 400, "主会话本轮速率,而非被 actor 顶掉");
   });
 }
 

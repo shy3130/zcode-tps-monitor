@@ -119,23 +119,21 @@ function scopeFor(db, sid) {
 }
 
 function toItem(r, minGenMs = MIN_GEN_MS) {
-  const tok = r.output_tokens ?? 0;
-  const reasoning = r.reasoning_tokens ?? 0;
+  // ZCode 把思考 token 作为输出明细单独记录,速率和累计只用输出总数。
+  const outputTokens = r.output_tokens ?? 0;
   // 部分行(如非流式/中断请求)缺 first_token_at,须判无效
   const hasTime = Number.isFinite(r.first_token_at) && Number.isFinite(r.completed_at) && r.completed_at > r.first_token_at;
   const genMs = hasTime ? r.completed_at - r.first_token_at : null; // 纯生成耗时(不含首 token 等待)
-  // 速率分子含思考 token:思考内容同样是流式输出,ZCode 未单独记录时该列为 0,行为不变
-  const rateTokens = tok + reasoning;
-  const valid = genMs != null && genMs >= minGenMs && genMs < MAX_GEN_MS && rateTokens > 0;
+  const valid = genMs != null && genMs >= minGenMs && genMs < MAX_GEN_MS && outputTokens > 0;
   return {
     model: r.model_id,
-    outputTokens: tok,
-    reasoningTokens: reasoning,
+    outputTokens,
+    reasoningTokens: r.reasoning_tokens ?? 0,
     inputTokens: r.input_tokens ?? 0,
     cacheRead: r.cache_read_input_tokens ?? 0,
     ttftMs: Number.isFinite(r.time_to_first_token_ms) ? r.time_to_first_token_ms : null,
     genMs,
-    tokPerSec: valid ? Math.round((rateTokens / genMs) * 10000) / 10 : null,
+    tokPerSec: valid ? Math.round((outputTokens / genMs) * 10000) / 10 : null,
     completedAt: r.completed_at,
   };
 }
@@ -244,7 +242,7 @@ function queryTurn(sessionId, opts = {}) {
     const minGenMs = opts.composer ? COMPOSER_MIN_GEN_MS : MIN_GEN_MS;
     const items = turnRows.map((row) => toItem(row, minGenMs));
     const rated = items.filter((i) => i.tokPerSec != null);
-    const ratedTokens = rated.reduce((s, i) => s + i.outputTokens + i.reasoningTokens, 0);
+    const ratedTokens = rated.reduce((s, i) => s + i.outputTokens, 0);
     const ratedGenMs = rated.reduce((s, i) => s + i.genMs, 0);
     // 总用时(墙钟):提问时刻 → 最后一段完成;提问时刻不可用/不合理时退回首段请求
     // 开始(首 token 时刻 - TTFT)。与净生成时长(genMs,各段纯输出时间之和)互补,
@@ -353,7 +351,6 @@ function ingestRow(st, row) {
 function turnView(st, promptTs) {
   const t = st.turn;
   if (!t || t.id == null || t.requests === 0) return null;
-  const totalTok = t.totalOutput + t.totalReasoning;
   const current = promptTs != null && promptTs <= t.firstAt && t.lastAt - promptTs < 6 * 3600_000;
   return {
     requests: t.requests,
@@ -365,7 +362,7 @@ function turnView(st, promptTs) {
     totalOutput: t.totalOutput,
     totalReasoning: t.totalReasoning,
     // 与 queryTurn 同式:总产出 / 总纯生成时长(段间工具等待不计)
-    tokPerSec: t.genMs >= MIN_GEN_MS && totalTok > 0 ? Math.round((totalTok / t.genMs) * 10000) / 10 : null,
+    tokPerSec: t.genMs >= MIN_GEN_MS && t.totalOutput > 0 ? Math.round((t.totalOutput / t.genMs) * 10000) / 10 : null,
     peak: t.peak,
     current,
     totalMs: current ? t.lastAt - promptTs : null,
@@ -553,6 +550,10 @@ function fmtNum(n) {
   return n.toLocaleString("en-US");
 }
 
+function fmtReasoning(n) {
+  return n ? `（其中思考 ${fmtNum(n)} tok）` : "";
+}
+
 function formatLine(r) {
   const l = r.latest;
   if (!l) return "暂无已完成的模型请求";
@@ -561,11 +562,11 @@ function formatLine(r) {
     // 采样发生在发送消息的瞬间,头条描述的是上一条已完成回复
     `⚡ ${l.tokPerSec ?? "-"} tok/s(上轮)`,
     `首字 ${l.ttftMs != null ? (l.ttftMs / 1000).toFixed(1) : "-"}s`,
-    `输出 ${fmtNum(l.outputTokens)}${l.reasoningTokens ? `(+${fmtNum(l.reasoningTokens)} 思考)` : ""} tok / 生成 ${l.genMs != null ? (l.genMs / 1000).toFixed(1) : "-"}s`,
+    `输出 ${fmtNum(l.outputTokens)} tok${fmtReasoning(l.reasoningTokens)} / 生成 ${l.genMs != null ? (l.genMs / 1000).toFixed(1) : "-"}s`,
   ];
   if (r.session) {
     parts.push(`近${r.session.samples}次均 ${r.session.avg} / 峰 ${r.session.max}`);
-    parts.push(`累计 ${fmtCompact(r.session.totalOutput + r.session.totalReasoning)} tok`);
+    parts.push(`累计 ${fmtCompact(r.session.totalOutput)} tok`);
   }
   parts.push(`⏱ ${t}`);
   return parts.join(" · ");
@@ -601,8 +602,8 @@ function formatTurnLine(r, cfg = STATS_CFG) {
     `首字 ${t.ttftMs != null ? (t.ttftMs / 1000).toFixed(1) + "s" : "-"}`,
   ];
   if (t.requests > 1) seg.push(`${t.requests} 段`);
-  seg.push(`输出 ${fmtNum(t.totalOutput)}${t.totalReasoning ? `(+${fmtNum(t.totalReasoning)} 思考)` : ""} tok${t.requests > 1 ? ` · 峰 ${t.peak ?? "-"}` : ""}`);
-  if (r.session) seg.push(`累计 ${fmtCompact(r.session.totalOutput + r.session.totalReasoning)}`);
+  seg.push(`输出 ${fmtNum(t.totalOutput)} tok${fmtReasoning(t.totalReasoning)}${t.requests > 1 ? ` · 峰 ${t.peak ?? "-"}` : ""}`);
+  if (r.session) seg.push(`累计 ${fmtCompact(r.session.totalOutput)}`);
   seg.push(`净 ${t.genMs > 0 ? fmtDur(t.genMs) : "-"} / 总 ${t.totalMs != null ? fmtDur(t.totalMs) : "-"}`);
   if (cfg.clock) seg.push(`⏱ ${time}`);
   const sepStr = cfg.sep === "dot" ? " · " : " │ ";
@@ -620,10 +621,10 @@ function formatTurnTable(r) {
     `**${t.tokPerSec ?? "-"}** tok/s`,
     t.spark ? `${t.spark}${t.requests > 1 ? ` ×${t.requests}` : ""}` : "—",
     t.ttftMs != null ? (t.ttftMs / 1000).toFixed(1) + "s" : "-",
-    fmtNum(t.totalOutput) + (t.totalReasoning ? ` +${fmtNum(t.totalReasoning)}思考` : "") + " tok",
+    fmtNum(t.totalOutput) + " tok" + fmtReasoning(t.totalReasoning),
     t.requests > 1 ? String(t.peak ?? "-") : "—",
     `${t.genMs > 0 ? fmtDur(t.genMs) : "-"} / ${t.totalMs != null ? fmtDur(t.totalMs) : "-"}`,
-    r.session ? fmtCompact(r.session.totalOutput + r.session.totalReasoning) + " tok" : "-",
+    r.session ? fmtCompact(r.session.totalOutput) + " tok" : "-",
     time,
   ];
   const line = (cells) => `| ${cells.join(" | ")} |`;
@@ -665,8 +666,8 @@ function buildTurnCard(r) {
     <div style="flex:1"></div>
     <div class="viz-row" style="gap:18px;align-items:center">
       ${chip("首字", t.ttftMs != null ? (t.ttftMs / 1000).toFixed(1) + "s" : "-")}
-      ${chip("输出", fmtNum(t.totalOutput) + (t.totalReasoning ? ` +${fmtNum(t.totalReasoning)}思考` : "") + ' <span class="text-small text-muted">tok</span>')}
-      ${r.session ? chip("累计", fmtCompact(r.session.totalOutput + r.session.totalReasoning)) : ""}
+      ${chip("输出", fmtNum(t.totalOutput) + ' <span class="text-small text-muted">tok</span>' + fmtReasoning(t.totalReasoning))}
+      ${r.session ? chip("累计", fmtCompact(r.session.totalOutput)) : ""}
       ${chip("净 / 总", `${t.genMs > 0 ? fmtDur(t.genMs) : "-"} / ${t.totalMs != null ? fmtDur(t.totalMs) : "-"}`)}
       ${r.session && r.session.avg != null ? chip("近段均", String(r.session.avg)) : ""}
       ${chip("时刻", time)}
@@ -700,7 +701,7 @@ if (process.argv[1] && process.argv[1].endsWith("token-rate.mjs")) {
             : s.latest && s.latest.tokPerSec != null
               ? `最近 ${s.latest.tokPerSec} tok/s`
               : "暂无速率样本";
-        const cum = s.session ? `累计 ${fmtCompact(s.session.totalOutput + s.session.totalReasoning)} tok` : "无数据";
+        const cum = s.session ? `累计 ${fmtCompact(s.session.totalOutput)} tok` : "无数据";
         const t = s.lastAt ? new Date(s.lastAt).toLocaleTimeString("zh-CN", { hour12: false }) : "--:--:--";
         console.log(`${icon} ${s.label}  ${rate} · ${cum} · ${state}${s.cwd ? ` · ${s.cwd}` : ""} · ${t}`);
       }
@@ -729,7 +730,7 @@ if (process.argv[1] && process.argv[1].endsWith("token-rate.mjs")) {
       console.log(formatLine(r));
       if (s) {
         // CLI 明细面向细读,全部千分位精确数字
-        console.log(`会话累计:输出 ${fmtNum(s.totalOutput)}${s.totalReasoning ? `(+${fmtNum(s.totalReasoning)} 思考)` : ""} tok · 输入 ${fmtNum(s.totalInput)} tok(其中缓存读 ${fmtNum(s.totalCacheRead)}) · 请求 ${s.requests} 次`);
+        console.log(`会话累计:输出 ${fmtNum(s.totalOutput)} tok${fmtReasoning(s.totalReasoning)} · 输入 ${fmtNum(s.totalInput)} tok(其中缓存读 ${fmtNum(s.totalCacheRead)}) · 请求 ${s.requests} 次`);
       }
     }
   }
