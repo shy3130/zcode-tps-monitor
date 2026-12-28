@@ -13,6 +13,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { dashboardHeaders, isWsl } from "./dashboard-access.mjs";
 
 const DEFAULT_PORT = 7423;
 // 桌面端开着就会每秒轮询,服务不会闲置;关掉桌面端后至多再存活这么久
@@ -36,7 +37,7 @@ export function serveBridge() {
   const flag = bridgeFlag();
   if (["0", "off", "false"].includes(flag)) return false;
   if (["1", "on", "true"].includes(flag)) return true;
-  return process.platform === "linux" && /microsoft|wsl/i.test(os.release());
+  return isWsl();
 }
 
 // 桌面端是否轮询桥接:默认开启,探不到服务就退避;桌面端无从得知会话主机在不在远端
@@ -91,9 +92,11 @@ export async function fetchBridgeSessions(timeoutMs = 1500) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(`${bridgeUrl()}/api/sessions`, {
+    const url = new URL(`${bridgeUrl().replace(/\/$/, "")}/api/sessions`);
+    const res = await fetch(url, {
       signal: controller.signal,
-      headers: { Accept: "application/json" },
+      headers: dashboardHeaders(url),
+      redirect: "error",
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const sessions = (await res.json())?.sessions;

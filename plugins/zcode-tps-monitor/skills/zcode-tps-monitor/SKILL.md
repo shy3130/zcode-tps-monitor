@@ -22,7 +22,7 @@ description: Token 输出速率与吞吐监控。当用户问 tok/s、token 速�
 2. 业务 TPS:MCP 工具 `tps_snapshot`/`tps_watch`,或 `node <插件目录>/scripts/collect.mjs [--watch N]`。
 3. 实时大屏(浏览器,**多会话泳道**:每个会话一条泳道与三态状态,右侧聚焦会话详情,每秒刷新):
    ```
-   node <插件目录>/dashboard/server.mjs   # http://127.0.0.1:7423
+   node "<插件目录>/dashboard/open.mjs"   # 自动启动或复用大屏，通过当前用户的本地入口打开浏览器
    ```
    命令行等价总览:`node <插件目录>/scripts/token-rate.mjs --sessions`(一行一会话)。
 4. macOS 悬浮窗(置顶常驻小窗,每秒刷新,生成中/空闲/无数据三态):

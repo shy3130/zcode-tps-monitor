@@ -86,6 +86,8 @@
 | 检查 Node.js、用量数据库和会话状态 | `/tps-doctor` |
 | 在浏览器中打开独立大屏 | `/zcode-tps-monitor:dashboard` |
 
+浏览器大屏由上面的命令自动授权。服务重启后请重新运行该命令。升级前如已开启独立大屏或 WSL 桥接，请用 `/tps-doctor` 查看并停止旧进程。WSL 用户需要同步更新 Windows 和 WSL 两侧的插件。
+
 `/tps` 和 `/tps-doctor` 也可用完整名称 `/zcode-tps-monitor:tps` 和 `/zcode-tps-monitor:tps-doctor` 调用。
 
 ### 统计口径

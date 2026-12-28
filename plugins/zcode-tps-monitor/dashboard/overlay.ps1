@@ -25,6 +25,7 @@ public class Win32 {
 $STRIP_W = 560; $STRIP_H = 36
 $FSZ = 13                    # 统一字号(物理像素)
 $URL = "http://127.0.0.1:7423/api/token-rate"
+$accessFile = Join-Path $env:USERPROFILE ".zcode\tps-monitor.access\7423.token"
 $script:offX = -($STRIP_W + 20)   # 相对 ZCode 窗口右下角的物理偏移(输入框上方偏右)
 $script:offY = -168
 $script:lastRect = $null
@@ -171,7 +172,10 @@ $timer.Add_Tick({
       }
       $script:lastRect = $r
     }
-    $d = Invoke-RestMethod -Uri $URL -TimeoutSec 2
+    # 大屏每次启动都会换凭证，下一轮刷新自动恢复。
+    $token = [System.IO.File]::ReadAllText($accessFile).Trim()
+    if ($token -cnotmatch '^[0-9a-f]{64}$') { throw "大屏凭证无效" }
+    $d = Invoke-RestMethod -Uri $URL -TimeoutSec 2 -MaximumRedirection 0 -Headers @{ Authorization = "Bearer $token" }
     if ($d.latest) {
       $big.Text = if ($null -ne $d.latest.tokPerSec) { [Math]::Round($d.latest.tokPerSec, 0) } else { "-" }
       $ttft = if ($null -ne $d.latest.ttftMs) { [Math]::Round($d.latest.ttftMs / 1000, 1) } else { "-" }

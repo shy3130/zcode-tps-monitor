@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" href="data:," />
 <title>Token 速率 · 每会话 · ZCode 实时监控</title>
 <script>
   /* 主题预置:样式应用前读持久化选择,避免日间用户看到暗色闪屏 */
@@ -651,6 +652,7 @@ function syncHostLanguage() {
 
 /* ---------- 轮询 ---------- */
 let languageHost;
+let needsAccess = false;
 async function readDashboardData(name) {
   const host = window.zcode;
   if (host?.callTool) {
@@ -664,7 +666,13 @@ async function readDashboardData(name) {
     if (result.isError || !result.structuredContent) throw new Error("Dashboard data unavailable");
     return result.structuredContent;
   }
-  const res = await fetch("/api/" + name, { cache: "no-store" });
+  const prefix = document.querySelector('meta[name="tps-api"]')?.content || "/api/";
+  const res = await fetch(prefix + name, { cache: "no-store", redirect: "error" });
+  if (res.status === 401) {
+    needsAccess = true;
+    $("dName").textContent = "需要本机授权";
+    $("dSub").textContent = "请在 ZCode 中运行 /zcode-tps-monitor:dashboard 重新打开，或打开服务启动时提示的本地入口文件。";
+  }
   if (!res.ok) throw new Error("Dashboard data unavailable");
   return res.json();
 }
@@ -728,13 +736,13 @@ window.addEventListener("resize", () => { chartSig = ""; drawChart(); });
 let vis = true;
 document.addEventListener("visibilitychange", () => {
   const now = !document.hidden;
-  if (now && !vis) tickSessions();
+  if (now && !vis) { needsAccess = false; tickSessions(); }
   vis = now;
 });
 function loop() {
   setInterval(clock, 1000);
-  setInterval(() => { if (vis) tickSessions(); }, 1000);
-  setInterval(() => { if (vis) tickSys(); }, 2000);
+  setInterval(() => { if (vis && !needsAccess) tickSessions(); }, 1000);
+  setInterval(() => { if (vis && !needsAccess) tickSys(); }, 2000);
 }
 clock(); tickSessions(); tickSys(); loop();
 </script>

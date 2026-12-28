@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.18 — 2026-12-28
+
+- **独立大屏的三个数据接口现在都需要授权**（[#1](https://github.com/shy3130/zcode-tps-monitor/pull/1)）。运行 `/zcode-tps-monitor:dashboard` 即可打开并自动授权。浏览器刷新后可继续查看，服务重启后需再次运行命令。ZCode 内置面板的用法不变。
+- **Windows 悬浮条和 WSL 桥接自动读取本机凭证**。升级时请用 `/tps-doctor` 确认并停止仍在运行的旧版大屏或桥接进程。WSL 用户请同步更新 Windows 和 WSL 两侧的插件。
+
 ## 0.11.17 — 2026-12-14
 
 - **修复推理模型速率和累计输出偏高的问题**（[#6](https://github.com/shy3130/zcode-tps-monitor/issues/6)）。插件按 ZCode 记录的输出总数计算速率和累计用量，保留思考 token 明细，避免重复计算。修复覆盖悬停统计、远程工作区底栏、监控面板、悬浮窗和命令行。本地底栏仍直接显示 ZCode 上报的速率。

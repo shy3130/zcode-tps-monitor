@@ -87,10 +87,21 @@ node scripts/token-rate.mjs --json           # JSON
 
   例:`{"data":{"tps":1240,"p50":11,"p95":28,"p99":46,"error_rate":0.05}}`
 
+### 浏览器大屏与本机访问
+
+运行 `/zcode-tps-monitor:dashboard` 自动启动或复用服务并打开浏览器。手动启动服务时，请打开终端提示的本地 HTML 入口。浏览器授权后可直接刷新。服务重启后再次从本地入口打开，旧凭证随重启失效。
+
+服务仅监听 `127.0.0.1`。浏览器用本地入口换取 HttpOnly 会话 Cookie。桥接、Windows 悬浮条和自定义本机客户端使用 `Authorization: Bearer <token>` 请求头。当前用户的入口与令牌分别位于 `~/.zcode/tps-monitor.access/<端口>.html` 和 `<端口>.token`。请勿分享这两个文件或把内容贴到命令行、日志和问题反馈中。能读取该用户私有文件的程序仍然可以访问数据。
+
+WSL 下服务会自动将入口和凭证复制到对应的 Windows 用户目录。若无法自动定位，可在 WSL 侧设置 `TPS_BRIDGE_WINDOWS_HOME` 为 Windows 用户目录的挂载路径（如 `/mnt/c/Users/me`），然后重启大屏。升级时请同时更新两侧插件，用 `/tps-doctor` 检查并停止旧的大屏进程。
+
 ## 开发与测试
 
 ```bash
-# 实时大屏(默认 http://127.0.0.1:7423;空闲 180 分钟自退,--idle-exit 0 关闭)
+# 自动启动并在浏览器中打开，也可以用 --port 指定端口
+node dashboard/open.mjs
+
+# 只启动服务，打开终端提示的本地文件。默认端口 7423，空闲 180 分钟自退
 node dashboard/server.mjs
 node dashboard/server.mjs --port 8080
 node dashboard/server.mjs --idle-exit 30
@@ -139,6 +150,7 @@ zcode-tps-monitor/
 ├── hooks/stop.mjs              # 只维护本会话分状态文件并保留 promptTs
 ├── mcp/tps-server.mjs          # stdio MCP server
 ├── dashboard/
+│   ├── open.mjs                # 自动启动或复用服务并打开本地入口
 │   ├── server.mjs              # HTTP 服务(页面 + /api/metrics + /api/sessions 多会话泳道)
 │   ├── index.html              # 多会话大屏(每会话一条泳道 + 聚焦详情,纯原生无依赖)
 │   ├── overlay.ps1             # Windows 悬浮条
@@ -153,6 +165,7 @@ zcode-tps-monitor/
 │   ├── collect.mjs             # 业务 TPS CLI 入口
 │   ├── doctor.mjs              # 自检(人类可读 / --json)
 │   ├── lib/collect-core.mjs    # 采集核心(CLI/MCP 共用,零依赖)
+│   ├── lib/dashboard-access.mjs # 大屏私有入口与本机客户端凭证
 │   └── lib/session.mjs         # 会话解析(cwd → session 表)与状态文件读写(共用)
 └── docs/
     ├── effect-turn-card-2x.png           # 回复结尾统计卡片(桌面端 Gen UI)

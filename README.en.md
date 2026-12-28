@@ -86,6 +86,8 @@ Send a request after installation. The rate appears next to the waveform at the 
 | Check Node.js, the usage database, and session state | `/tps-doctor` |
 | Open the standalone dashboard in a browser | `/zcode-tps-monitor:dashboard` |
 
+The dashboard command signs the browser in automatically. Run it again after the server restarts. When upgrading, use `/tps-doctor` to identify and stop any previous dashboard or bridge process. WSL users should update the plugin on both Windows and WSL.
+
 You can also call `/tps` and `/tps-doctor` by their full names, `/zcode-tps-monitor:tps` and `/zcode-tps-monitor:tps-doctor`.
 
 ### Rate calculations

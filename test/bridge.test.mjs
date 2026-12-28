@@ -8,6 +8,9 @@
 //     排障日志默认不写,放上 bridge.debug 才写
 // 夹具为临时 SQLite 库 + 本机临时端口上的 HTTP 服务,不依赖真机 ~/.zcode 数据。
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -16,6 +19,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { activate } from "../plugins/zcode-tps-monitor/extension.mjs";
+import { accessFiles, dashboardHeaders, publishAccess } from "../plugins/zcode-tps-monitor/scripts/lib/dashboard-access.mjs";
 import { bridgeRunning, ensureBridge, fetchBridgeSessions, pollBridge, serveBridge } from "../plugins/zcode-tps-monitor/scripts/lib/bridge.mjs";
 
 process.removeAllListeners("warning");
@@ -30,6 +34,8 @@ process.env.TPS_MONITOR_STATE_FILE = path.join(tmp, "state.json");
 process.env.TPS_MONITOR_DASHBOARD_PID = path.join(tmp, "dashboard.pid");
 process.env.TOKEN_RATE_MIN_MS = "1";
 process.env.HOME = tmp; // 大屏服务与钩子按主目录找状态文件,隔离到夹具
+process.env.USERPROFILE = tmp;
+process.env.TPS_BRIDGE_WINDOWS_HOME = path.join(tmp, "windows");
 process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
 
 function buildDb(file) {
@@ -105,7 +111,7 @@ test("钩子拉起桥接服务:不在才拉起、在则复用,服务退出时清
   pid = await waitFor(() => (bridgeRunning() ? Number(fs.readFileSync(pidFile, "utf8")) : 0));
   assert.equal(ensureBridge(), true, "服务已在 → 复用,不再拉起");
   assert.equal(Number(fs.readFileSync(pidFile, "utf8")), pid, "没有拉起第二个服务");
-  await waitFor(async () => (await fetch(`http://127.0.0.1:${port}/api/sessions`)).ok);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/api/sessions`)).status, 401);
   assert.deepEqual(await fetchBridgeSessions(), [], "夹具库没有任何请求 → 空泳道");
   process.kill(pid);
   pid = 0;
@@ -113,6 +119,117 @@ test("钩子拉起桥接服务:不在才拉起、在则复用,服务退出时清
   if (process.platform !== "win32") {
     await waitFor(() => !fs.existsSync(pidFile), 5000, "服务退出后应清掉 PID 文件");
   }
+});
+
+test("大屏仅在认证后返回数据，浏览器、桥接与悬浮条共用服务，重启撤销旧授权", async (t) => {
+  const home = fs.mkdtempSync(path.join(tmp, "private-"));
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const files = accessFiles(port, home);
+  const dbFile = path.join(home, "data.sqlite");
+  const db = buildDb(dbFile);
+  const now = Date.now();
+  db.prepare("INSERT INTO session VALUES (?, ?, ?, ?, NULL)").run("session-test", "/demo/project", now, now);
+  db.prepare("INSERT INTO model_usage VALUES (?, 'completed', 'main_turn', 'fixture', 150, 10, 100, 0, ?, ?, 500, 'turn-1')")
+    .run("session-test", now - 3000, now - 1000);
+  db.close();
+
+  let child, log = "";
+  async function start() {
+    const pid = path.join(home, "dashboard.pid");
+    child = spawn(process.execPath, [path.join(PLUGIN, "dashboard/server.mjs"), "--port", String(port)], {
+      env: { ...process.env, HOME: home, USERPROFILE: home, TPS_MONITOR_DASHBOARD_PID: pid,
+        ZCODE_USAGE_DB: dbFile, TPS_URL: "", TPS_MONITOR_STATE_FILE: path.join(home, "state.json") },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    child.stdout.on("data", (chunk) => { log += chunk; });
+    child.stderr.on("data", (chunk) => { log += chunk; });
+    await waitFor(() => fs.existsSync(pid) && Number(fs.readFileSync(pid, "utf8")) === child.pid);
+  }
+  async function stop() {
+    if (child?.exitCode === null && !child.signalCode) {
+      const closed = once(child, "close");
+      child.kill();
+      await closed;
+    }
+  }
+  t.after(stop);
+  const request = (route, headers) => fetch(base + route, { headers, redirect: "error" });
+  const login = (key) => fetch(base + "/login", { method: "POST", body: new URLSearchParams({ key }), redirect: "manual" });
+
+  await start();
+  const native = fs.readFileSync(files.token, "utf8");
+  const page = fs.readFileSync(files.page, "utf8");
+  const browser = page.match(/name="key" value="([a-f0-9]{64})"/)?.[1];
+  assert.ok(browser && browser !== native && !page.includes(native));
+  if (process.platform !== "win32") {
+    for (const file of [files.page, files.token]) assert.equal(fs.statSync(file).mode & 0o077, 0);
+  }
+
+  const root = await request("/");
+  const html = await root.text();
+  const prefix = html.match(/name="tps-api" content="(\/api\/[a-f0-9]+\/)"/)?.[1];
+  assert.ok(prefix);
+  assert.ok(!root.headers.has("set-cookie"));
+  assert.equal(root.headers.get("cache-control"), "no-store");
+  assert.ok(!html.includes(native) && !html.includes(browser));
+  assert.ok(!log.includes(native) && !log.includes(browser));
+  const bearer = { Authorization: "Bearer " + native };
+  for (const name of ["metrics", "token-rate", "sessions"]) {
+    for (const start of ["/api/", prefix]) {
+      const denied = await request(start + name);
+      assert.equal(denied.status, 401);
+      assert.deepEqual(await denied.json(), { error: "unauthorized" });
+      assert.equal(denied.headers.get("cache-control"), "no-store");
+    }
+    assert.equal((await request("/api/" + name, { Authorization: "Bearer " + browser })).status, 401);
+  }
+  assert.equal((await request("/api/sessions", { ...bearer, Origin: "https://other.invalid" })).status, 403);
+  assert.equal((await request("/api/ready", bearer)).status, 204);
+  const overlay = await (await request("/api/token-rate", bearer)).json();
+  assert.equal(overlay.latest.tokPerSec, 75);
+  const lanes = await (await request("/api/sessions", bearer)).json();
+  assert.equal(lanes.sessions[0].cwd, "/demo/project");
+  assert.equal((await login(native)).status, 401);
+  const grant = await login(browser);
+  assert.equal(grant.status, 303);
+  assert.equal(grant.headers.get("location"), "/");
+  const cookie = grant.headers.get("set-cookie");
+  assert.ok(cookie.includes("HttpOnly") && cookie.includes("SameSite=Strict") && cookie.includes("Path=" + prefix));
+  const headers = { Cookie: cookie.split(";")[0] };
+  assert.equal((await request("/api/sessions", headers)).status, 401);
+  const list = await (await request(prefix + "sessions", headers)).json();
+  assert.deepEqual(list.sessions, lanes.sessions);
+  assert.equal((await (await request(prefix + "metrics", headers)).json()).mode, "demo");
+  assert.ok(!html.includes(headers.Cookie) && !log.includes(headers.Cookie));
+
+  await stop();
+  if (process.platform !== "win32") {
+    assert.ok(!fs.existsSync(files.page) && !fs.existsSync(files.token));
+  }
+  await start();
+  assert.ok(fs.readFileSync(files.token, "utf8") !== native);
+  assert.equal((await request("/api/sessions", bearer)).status, 401);
+  assert.equal((await request(prefix + "sessions", headers)).status, 401);
+  assert.equal((await login(browser)).status, 401);
+});
+
+test("桥接只把本地凭证交给对应端口，Windows 用户目录的副本随服务清理", async (t) => {
+  const port = await freePort();
+  const win = path.join(tmp, "mock-user");
+  const token = randomBytes(32).toString("hex");
+  const key = randomBytes(32).toString("hex");
+  const removeLocal = publishAccess(port, token, key);
+  const removeWindows = publishAccess(port, token, key, win);
+  t.after(removeLocal);
+  t.after(removeWindows);
+  assert.ok(fs.readFileSync(accessFiles(port, win).token, "utf8") === token);
+  assert.ok(dashboardHeaders(new URL(`http://127.0.0.1:${port}`)).Authorization === "Bearer " + token);
+  assert.ok(!dashboardHeaders(new URL(`https://external.invalid:${port}/`)).Authorization);
+  assert.ok(!dashboardHeaders(new URL("http://127.0.0.1:1/")).Authorization);
+  removeWindows();
+  assert.ok(!fs.existsSync(accessFiles(port, win).token) && !fs.existsSync(accessFiles(port, win).page));
+  assert.ok(fs.existsSync(accessFiles(port).token));
 });
 
 test("扩展桥接:远端会话按会话写底栏,工作台会话不被覆盖,内容没变不重复写", async (t) => {
